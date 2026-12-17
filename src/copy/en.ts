@@ -58,6 +58,12 @@ export const en = {
     logReadDegraded:
       'Part of the stored diagnostic log could not be read. The report includes what is available.',
   },
+  notifications: {
+    channelName: 'Daily check-in',
+    channelDescription: "A daily reminder to review today's records.",
+    title: "Pharsi's daily check-in",
+    body: 'Anything to log from today? Take a moment to review.',
+  },
 } as const;
 
 export type CopyDeck = typeof en;
