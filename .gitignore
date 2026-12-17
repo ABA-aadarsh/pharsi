@@ -1,0 +1,40 @@
+# Local planning and specifications. Never commit anything under /specs.
+/specs/
+
+# Dependencies
+node_modules/
+
+# Expo and React Native generated output
+.expo/
+dist/
+web-build/
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+*.orig.*
+keystore.properties
+expo-env.d.ts
+
+# Native build output (prebuild generates android/)
+/android/
+/ios/
+
+# Test and tooling output
+coverage/
+.maestro/
+*.log
+*.tsbuildinfo
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

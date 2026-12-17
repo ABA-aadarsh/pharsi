@@ -1,0 +1,474 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pharsi-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-verify:
+    name: release-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run verification suite
+        run: npm run verify
+
+      - name: Validate release tag metadata
+        if: github.ref_type == 'tag'
+        run: node scripts/release-meta.mjs check --tag "$GITHUB_REF_NAME"
+
+  release-e2e-android:
+    name: release-e2e-android
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Generate throwaway CI test keystore
+        env:
+          CI_TEST_KEYSTORE_PASSWORD: pharsi-ci-test-only
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -noprompt \
+            -keystore "$RUNNER_TEMP/pharsi-ci-test.keystore" \
+            -storetype PKCS12 \
+            -alias pharsi \
+            -keyalg RSA -keysize 2048 -validity 30 \
+            -storepass "$CI_TEST_KEYSTORE_PASSWORD" \
+            -keypass "$CI_TEST_KEYSTORE_PASSWORD" \
+            -dname "CN=Pharsi CI Test, OU=CI, O=Pharsi, C=NP"
+          chmod 600 "$RUNNER_TEMP/pharsi-ci-test.keystore"
+
+      - name: Build release-mode E2E test APK
+        env:
+          PHARSI_KEYSTORE_PATH: ${{ runner.temp }}/pharsi-ci-test.keystore
+          PHARSI_KEYSTORE_PASSWORD: pharsi-ci-test-only
+          PHARSI_KEY_ALIAS: pharsi
+          PHARSI_KEY_PASSWORD: pharsi-ci-test-only
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform android --clean
+          chmod +x android/gradlew
+          (cd android && ./gradlew assembleRelease --no-daemon)
+          node scripts/verify-android-manifest.mjs
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/pharsi-e2e-test.apk
+
+      - name: Run Maestro E2E flows on Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect
+          script: |
+            set -eu
+            mkdir -p e2e-artifacts
+            adb install -r dist/pharsi-e2e-test.apk
+            curl -Ls "https://get.maestro.mobile.dev" | bash
+            export PATH="$HOME/.maestro/bin:$PATH"
+            maestro --version
+            adb shell mkdir -p /sdcard/Download
+            adb push e2e/fixtures/. /sdcard/Download/
+            set +e
+            maestro test e2e/flows
+            maestro_status=$?
+            set -e
+            if [ "$maestro_status" -ne 0 ]; then
+              adb logcat -d > e2e-artifacts/logcat.txt || true
+              cp -R "$HOME/.maestro/tests" e2e-artifacts/maestro || true
+              exit "$maestro_status"
+            fi
+            mkdir -p "$RUNNER_TEMP/e2e-downloads" e2e-artifacts/diagnostics
+            adb pull /sdcard/Download/. "$RUNNER_TEMP/e2e-downloads" >/dev/null || true
+            found=0
+            for f in "$RUNNER_TEMP"/e2e-downloads/pharsi-diagnostics-*.json; do
+              [ -e "$f" ] || continue
+              found=1
+              node scripts/verify-diagnostics-artifact.mjs "$f"
+              cp "$f" e2e-artifacts/diagnostics/
+            done
+            if [ "$found" -ne 1 ]; then
+              echo "No diagnostics export file found on device" >&2
+              exit 1
+            fi
+
+      - name: Delete throwaway CI test keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pharsi-ci-test.keystore"
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-e2e-android-artifacts
+          path: e2e-artifacts/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build-release:
+    name: build-release
+    needs:
+      - release-verify
+      - release-e2e-android
+    if: >-
+      always() &&
+      needs.release-verify.result == 'success' &&
+      (needs.release-e2e-android.result == 'success' ||
+      (github.ref_type != 'tag' && needs.release-e2e-android.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check release metadata
+        run: npm run release:check
+
+      - name: Fail fast when release signing secrets are missing
+        env:
+          PHARSI_KEYSTORE_BASE64: ${{ secrets.PHARSI_KEYSTORE_BASE64 }}
+          PHARSI_KEYSTORE_PASSWORD: ${{ secrets.PHARSI_KEYSTORE_PASSWORD }}
+          PHARSI_KEY_ALIAS: ${{ secrets.PHARSI_KEY_ALIAS }}
+          PHARSI_KEY_PASSWORD: ${{ secrets.PHARSI_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          status=0
+          for name in PHARSI_KEYSTORE_BASE64 PHARSI_KEYSTORE_PASSWORD PHARSI_KEY_ALIAS PHARSI_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required release signing secret: $name" >&2
+              status=1
+            fi
+          done
+          exit "$status"
+
+      - name: Build signed release APK
+        env:
+          PHARSI_KEYSTORE_BASE64: ${{ secrets.PHARSI_KEYSTORE_BASE64 }}
+          PHARSI_KEYSTORE_PASSWORD: ${{ secrets.PHARSI_KEYSTORE_PASSWORD }}
+          PHARSI_KEY_ALIAS: ${{ secrets.PHARSI_KEY_ALIAS }}
+          PHARSI_KEY_PASSWORD: ${{ secrets.PHARSI_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE_PATH="$RUNNER_TEMP/pharsi-release.keystore"
+          printf '%s' "$PHARSI_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          unset PHARSI_KEYSTORE_BASE64
+          chmod 600 "$KEYSTORE_PATH"
+          export PHARSI_KEYSTORE_PATH="$KEYSTORE_PATH"
+          VERSION="$(node -p "require('./app.json').expo.version")"
+          npx expo prebuild --platform android --clean
+          chmod +x android/gradlew
+          (cd android && ./gradlew assembleRelease --no-daemon)
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/pharsi-${VERSION}.apk"
+
+      - name: Verify release Android manifest
+        run: node scripts/verify-android-manifest.mjs
+
+      - name: Verify APK signature, version, and embedded JS bundle
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./app.json').expo.version")"
+          VERSION_CODE="$(node -p "require('./app.json').expo.android.versionCode")"
+          APK="dist/pharsi-${VERSION}.apk"
+          test -f "$APK"
+
+          APKSIGNER="$(command -v apksigner || true)"
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          fi
+          AAPT2="$(command -v aapt2 || true)"
+          if [ -z "$AAPT2" ]; then
+            AAPT2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          fi
+          test -x "$APKSIGNER"
+          test -x "$AAPT2"
+
+          REPORT="$RUNNER_TEMP/apksigner-report.txt"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > "$REPORT"
+          cat "$REPORT"
+          signer_count="$(grep -Ec '^Signer #[0-9]+ certificate DN:' "$REPORT")"
+          if [ "$signer_count" -ne 1 ]; then
+            echo "Expected exactly one signer, found ${signer_count}" >&2
+            exit 1
+          fi
+          if grep -qi 'Android Debug' "$REPORT"; then
+            echo "APK is signed with the Android debug certificate" >&2
+            exit 1
+          fi
+          SIGNER_SHA256="$(sed -nE 's/^Signer #1 certificate SHA-256 digest: *//p' "$REPORT")"
+          if [ -z "$SIGNER_SHA256" ]; then
+            echo "Could not read signer certificate SHA-256 digest" >&2
+            exit 1
+          fi
+
+          BADGING="$("$AAPT2" dump badging "$APK")"
+          PACKAGE_LINE="${BADGING%%$'\n'*}"
+          printf '%s\n' "$PACKAGE_LINE"
+          case "$PACKAGE_LINE" in
+            *"name='com.pharsi.app'"*) ;;
+            *)
+              echo "Unexpected package name in APK" >&2
+              exit 1
+              ;;
+          esac
+          case "$PACKAGE_LINE" in
+            *"versionCode='${VERSION_CODE}'"*) ;;
+            *)
+              echo "APK versionCode does not match app.json (${VERSION_CODE})" >&2
+              exit 1
+              ;;
+          esac
+          case "$PACKAGE_LINE" in
+            *"versionName='${VERSION}'"*) ;;
+            *)
+              echo "APK versionName does not match app.json (${VERSION})" >&2
+              exit 1
+              ;;
+          esac
+
+          APK_ENTRIES="$RUNNER_TEMP/apk-entries.txt"
+          unzip -Z1 "$APK" > "$APK_ENTRIES"
+          if ! grep -qx 'assets/index.android.bundle' "$APK_ENTRIES"; then
+            echo "assets/index.android.bundle is missing; the release APK must embed the JS bundle" >&2
+            exit 1
+          fi
+
+          {
+            echo "### Release APK verification"
+            echo ""
+            echo "- versionName: \`${VERSION}\`"
+            echo "- versionCode: \`${VERSION_CODE}\`"
+            echo "- signer certificate SHA-256: \`${SIGNER_SHA256}\`"
+            echo "- embedded JS bundle: \`assets/index.android.bundle\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate SHA-256 checksum
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./app.json').expo.version")"
+          test -f "dist/pharsi-${VERSION}.apk"
+          (cd dist && sha256sum "pharsi-${VERSION}.apk" > "pharsi-${VERSION}.apk.sha256")
+          cat "dist/pharsi-${VERSION}.apk.sha256"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pharsi-release-apk
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Delete temporary release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pharsi-release.keystore"
+
+  release-smoke:
+    name: release-smoke
+    needs:
+      - build-release
+    if: always() && needs.build-release.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Download release APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pharsi-release-apk
+          path: dist
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Smoke-test signed release APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect
+          script: |
+            set -eu
+            VERSION="$(node -p "require('./app.json').expo.version")"
+            VERSION_CODE="$(node -p "require('./app.json').expo.android.versionCode")"
+            APK="dist/pharsi-${VERSION}.apk"
+            test -f "$APK"
+            (cd dist && sha256sum -c "pharsi-${VERSION}.apk.sha256")
+            adb install -r "$APK"
+            curl -Ls "https://get.maestro.mobile.dev" | bash
+            export PATH="$HOME/.maestro/bin:$PATH"
+            maestro --version
+            export APP_VERSION="$VERSION"
+            export APP_VERSION_CODE="$VERSION_CODE"
+            maestro test e2e/release/09-release-smoke.yaml
+
+  publish-release:
+    name: publish-release
+    needs:
+      - release-verify
+      - release-e2e-android
+      - build-release
+      - release-smoke
+    if: >-
+      always() &&
+      github.ref_type == 'tag' &&
+      needs.release-verify.result == 'success' &&
+      needs.release-e2e-android.result == 'success' &&
+      needs.build-release.result == 'success' &&
+      needs.release-smoke.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pharsi-release-apk
+          path: dist
+
+      - name: Verify downloaded release files
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          test -f "dist/pharsi-${VERSION}.apk"
+          test -f "dist/pharsi-${VERSION}.apk.sha256"
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
+          (cd dist && sha256sum -c "pharsi-${VERSION}.apk.sha256")
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          APK="dist/pharsi-${VERSION}.apk"
+          CHECKSUM="dist/pharsi-${VERSION}.apk.sha256"
+          INSTALL_NOTES="Download the APK on an Android phone signed in to GitHub, open it, allow installation from the browser or Files app, and install."
+          release_args=(--verify-tag --title "Pharsi ${TAG}" --notes "$INSTALL_NOTES" --generate-notes)
+          case "$TAG" in
+            *-*) release_args+=(--prerelease) ;;
+          esac
+          gh release create "$TAG" "$APK" "$CHECKSUM" "${release_args[@]}"
+
+      - name: Verify published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          EXPECTED_APK="pharsi-${VERSION}.apk"
+          EXPECTED_SHA="pharsi-${VERSION}.apk.sha256"
+          gh release view "$TAG" --json assets,isPrerelease,isDraft > "$RUNNER_TEMP/release-view.json"
+          node -e '
+            const fs = require("node:fs");
+            const [tag, expectedApk, expectedSha, viewPath] = process.argv.slice(1);
+            const view = JSON.parse(fs.readFileSync(viewPath, "utf8"));
+            const names = view.assets.map((asset) => asset.name).sort();
+            const expected = [expectedApk, expectedSha].sort();
+            const shouldBePrerelease = tag.includes("-");
+            if (view.isDraft !== false) { throw new Error(`Release ${tag} is a draft.`); }
+            if (view.isPrerelease !== shouldBePrerelease) { throw new Error(`Release ${tag} isPrerelease=${String(view.isPrerelease)}, expected ${String(shouldBePrerelease)}.`); }
+            if (JSON.stringify(names) !== JSON.stringify(expected)) { throw new Error(`Release ${tag} assets ${JSON.stringify(names)} do not match ${JSON.stringify(expected)}.`); }
+            console.log(`Release ${tag} verified: draft=false, isPrerelease=${String(view.isPrerelease)}, assets=${names.join(", ")}`);
+          ' "$TAG" "$EXPECTED_APK" "$EXPECTED_SHA" "$RUNNER_TEMP/release-view.json"

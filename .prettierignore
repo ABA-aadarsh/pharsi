@@ -1,0 +1,13 @@
+specs/
+node_modules/
+coverage/
+.expo/
+android/
+ios/
+dist/
+web-build/
+drizzle/
+assets/
+package-lock.json
+*.tsbuildinfo
+expo-env.d.ts
