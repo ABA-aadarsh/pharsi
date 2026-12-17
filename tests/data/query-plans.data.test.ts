@@ -28,7 +28,7 @@ let testDb: TestSqlJsDatabase;
 
 beforeEach(async () => {
   testDb = await createTestDatabase();
-  expectOk(
+  await expectOk(
     createEntry(testDb.db, {
       id: '000000c8-0000-4000-8000-000000000000',
       kind: 'expense',
@@ -40,7 +40,7 @@ beforeEach(async () => {
       nowUtc: ENTRY_CLOCK,
     }),
   );
-  expectOk(
+  await expectOk(
     createEntry(testDb.db, {
       id: '000000c9-0000-4000-8000-000000000000',
       kind: 'income',
@@ -52,7 +52,7 @@ beforeEach(async () => {
       nowUtc: ENTRY_CLOCK,
     }),
   );
-  expectOk(
+  await expectOk(
     setBudget(testDb.db, {
       target: OVERALL_TARGET,
       amountMinor: 1000,
@@ -61,7 +61,7 @@ beforeEach(async () => {
       newVersionId: '000000ca-0000-4000-8000-000000000000',
     }),
   );
-  expectOk(
+  await expectOk(
     setBudget(testDb.db, {
       target: categoryTarget(PRESET_FOOD),
       amountMinor: 500,
@@ -76,19 +76,19 @@ afterEach(() => {
   testDb.close();
 });
 
-function planDetails(sql: string): string[] {
-  const rows = testDb.connection.query(`EXPLAIN QUERY PLAN ${sql}`);
+async function planDetails(sql: string): Promise<string[]> {
+  const rows = await testDb.connection.query(`EXPLAIN QUERY PLAN ${sql}`);
   return rows.map((row) => String(row.detail));
 }
 
-function expectIndexedQueries(label: string, operation: () => void): void {
+async function expectIndexedQueries(label: string, operation: () => Promise<void>): Promise<void> {
   testDb.log.clear();
-  operation();
+  await operation();
   const selects = testDb.log.queries.filter((query) =>
     query.trim().toLowerCase().startsWith('select'),
   );
   expect(selects.length).toBeGreaterThan(0);
-  const details = selects.flatMap(planDetails);
+  const details = (await Promise.all(selects.map(planDetails))).flat();
   for (const detail of details) {
     // A plain table scan has "SCAN <table>" without a USING INDEX clause.
     if (/^SCAN (entries|categories|budget_versions)\b/.test(detail) && !detail.includes('USING')) {
@@ -98,38 +98,40 @@ function expectIndexedQueries(label: string, operation: () => void): void {
 }
 
 describe('indexed query plans for hot paths', () => {
-  it('uses indexes for Today, History summaries, filters, and budgets', () => {
-    expectIndexedQueries('today list', () => {
-      expectOk(listEntriesForDate(testDb.db, { occurredOn: TODAY }));
+  it('uses indexes for Today, History summaries, filters, and budgets', async () => {
+    await expectIndexedQueries('today list', async () => {
+      await expectOk(listEntriesForDate(testDb.db, { occurredOn: TODAY }));
     });
-    expectIndexedQueries('today totals', () => {
-      expectOk(getDayTotals(testDb.db, { occurredOn: TODAY }));
+    await expectIndexedQueries('today totals', async () => {
+      await expectOk(getDayTotals(testDb.db, { occurredOn: TODAY }));
     });
-    expectIndexedQueries('history month summary', () => {
-      expectOk(getMonthSummary(testDb.db, { monthKey: CURRENT_MONTH }));
+    await expectIndexedQueries('history month summary', async () => {
+      await expectOk(getMonthSummary(testDb.db, { monthKey: CURRENT_MONTH }));
     });
-    expectIndexedQueries('history list all', () => {
-      expectOk(listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH }));
+    await expectIndexedQueries('history list all', async () => {
+      await expectOk(listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH }));
     });
-    expectIndexedQueries('history list kind', () => {
-      expectOk(listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH, kind: 'expense' }));
+    await expectIndexedQueries('history list kind', async () => {
+      await expectOk(listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH, kind: 'expense' }));
     });
-    expectIndexedQueries('history list category', () => {
-      expectOk(
+    await expectIndexedQueries('history list category', async () => {
+      await expectOk(
         listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH, categoryId: PRESET_FOOD }),
       );
     });
-    expectIndexedQueries('current budgets', () => {
-      expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
+    await expectIndexedQueries('current budgets', async () => {
+      await expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
     });
-    expectIndexedQueries('budget lookup', () => {
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: CURRENT_MONTH }));
+    await expectIndexedQueries('budget lookup', async () => {
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: CURRENT_MONTH }),
+      );
     });
-    expectIndexedQueries('budget history scopes', () => {
-      expectOk(listBudgetHistoryScopes(testDb.db));
+    await expectIndexedQueries('budget history scopes', async () => {
+      await expectOk(listBudgetHistoryScopes(testDb.db));
     });
-    expectIndexedQueries('budget history rows', () => {
-      expectOk(
+    await expectIndexedQueries('budget history rows', async () => {
+      await expectOk(
         getBudgetHistoryRows(testDb.db, {
           target: OVERALL_TARGET,
           trackingStartedOn: TODAY,
@@ -137,8 +139,8 @@ describe('indexed query plans for hot paths', () => {
         }),
       );
     });
-    expectIndexedQueries('recent categories', () => {
-      expectOk(recentCategories(testDb.db, 'expense'));
+    await expectIndexedQueries('recent categories', async () => {
+      await expectOk(recentCategories(testDb.db, 'expense'));
     });
   });
 });

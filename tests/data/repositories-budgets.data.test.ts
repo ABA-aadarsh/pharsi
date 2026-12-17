@@ -73,9 +73,9 @@ function requireValidationError(error: unknown): ValidationError {
   return error;
 }
 
-function createExpenseCategory(name: string, createdOn: string = TODAY): string {
+async function createExpenseCategory(name: string, createdOn: string = TODAY): Promise<string> {
   const id = nextUuid();
-  expectOk(
+  await expectOk(
     createCategory(testDb.db, {
       id,
       kind: 'expense',
@@ -89,8 +89,12 @@ function createExpenseCategory(name: string, createdOn: string = TODAY): string 
   return id;
 }
 
-function addExpense(categoryId: string, amountMinor: number, occurredOn: string): void {
-  expectOk(
+async function addExpense(
+  categoryId: string,
+  amountMinor: number,
+  occurredOn: string,
+): Promise<void> {
+  await expectOk(
     createEntry(testDb.db, {
       id: nextUuid(),
       kind: 'expense',
@@ -133,35 +137,51 @@ function removeAt(
 }
 
 describe('budgets-repo lookup and listing', () => {
-  it('resolves effective budget versions using the worked example', () => {
-    const categoryId = createExpenseCategory('Food');
+  it('resolves effective budget versions using the worked example', async () => {
+    const categoryId = await createExpenseCategory('Food');
     const target = categoryTarget(categoryId);
-    expectOk(setAmount(target, 800000, mk(202601)));
-    expectOk(setAmount(target, 1000000, mk(202603)));
-    expectOk(removeAt(target, mk(202605)));
+    await expectOk(setAmount(target, 800000, mk(202601)));
+    await expectOk(setAmount(target, 1000000, mk(202603)));
+    await expectOk(removeAt(target, mk(202605)));
 
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202512) }))).toBeNull();
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202601) }))).toBe(800000);
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202602) }))).toBe(800000);
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202603) }))).toBe(1000000);
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202604) }))).toBe(1000000);
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202605) }))).toBeNull();
-    expect(expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202606) }))).toBeNull();
+    expect(
+      await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202512) })),
+    ).toBeNull();
+    expect(await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202601) }))).toBe(
+      800000,
+    );
+    expect(await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202602) }))).toBe(
+      800000,
+    );
+    expect(await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202603) }))).toBe(
+      1000000,
+    );
+    expect(await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202604) }))).toBe(
+      1000000,
+    );
+    expect(
+      await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202605) })),
+    ).toBeNull();
+    expect(
+      await expectOk(getBudgetForMonth(testDb.db, { target, monthKey: mk(202606) })),
+    ).toBeNull();
 
-    const versions = expectOk(listBudgetVersionsForTarget(testDb.db, categoryId));
+    const versions = await expectOk(listBudgetVersionsForTarget(testDb.db, categoryId));
     expect(versions.map((version) => version.effectiveFromMonth)).toEqual([202601, 202603, 202605]);
     expect(versions.map((version) => version.amountMinor)).toEqual([800000, 1000000, null]);
 
-    const atCurrent = expectOk(
+    const atCurrent = await expectOk(
       getBudgetVersionAt(testDb.db, { targetKey: categoryId, monthKey: mk(202603) }),
     );
     expect(atCurrent?.amountMinor).toBe(1000000);
     expect(
-      expectOk(getBudgetVersionAt(testDb.db, { targetKey: categoryId, monthKey: mk(202604) })),
+      await expectOk(
+        getBudgetVersionAt(testDb.db, { targetKey: categoryId, monthKey: mk(202604) }),
+      ),
     ).toBeNull();
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           getBudgetForMonth(testDb.db, {
             target,
             monthKey: 0 as unknown as ReturnType<typeof mk>,
@@ -171,7 +191,7 @@ describe('budgets-repo lookup and listing', () => {
     ).toBe('input_invalid');
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           getBudgetVersionAt(testDb.db, {
             targetKey: categoryId,
             monthKey: 202613 as unknown as ReturnType<typeof mk>,
@@ -181,14 +201,14 @@ describe('budgets-repo lookup and listing', () => {
     ).toBe('input_invalid');
   });
 
-  it('orders export versions deterministically with overall first', () => {
-    const customId = createExpenseCategory('Custom Export');
-    const overall2 = expectOk(setAmount(OVERALL_TARGET, 200, mk(202601)));
-    const overall1 = expectOk(setAmount(OVERALL_TARGET, 100, mk(202602)));
-    const presetBudget = expectOk(setAmount(categoryTarget(PRESET_FOOD), 300, mk(202601)));
-    const customBudget = expectOk(setAmount(categoryTarget(customId), 400, mk(202601)));
+  it('orders export versions deterministically with overall first', async () => {
+    const customId = await createExpenseCategory('Custom Export');
+    const overall2 = await expectOk(setAmount(OVERALL_TARGET, 200, mk(202601)));
+    const overall1 = await expectOk(setAmount(OVERALL_TARGET, 100, mk(202602)));
+    const presetBudget = await expectOk(setAmount(categoryTarget(PRESET_FOOD), 300, mk(202601)));
+    const customBudget = await expectOk(setAmount(categoryTarget(customId), 400, mk(202601)));
 
-    const exported = expectOk(listBudgetVersionsForExport(testDb.db));
+    const exported = await expectOk(listBudgetVersionsForExport(testDb.db));
     expect(exported.map((version) => version.id)).toEqual([
       overall2.id,
       overall1.id,
@@ -197,22 +217,24 @@ describe('budgets-repo lookup and listing', () => {
     ]);
   });
 
-  it('maps malformed stored budget rows and schema failures', () => {
-    testDb.connection.exec('PRAGMA ignore_check_constraints = ON');
-    testDb.connection.run(
+  it('maps malformed stored budget rows and schema failures', async () => {
+    await testDb.connection.exec('PRAGMA ignore_check_constraints = ON');
+    await testDb.connection.run(
       `INSERT INTO budget_versions (id, target_key, scope, category_id, effective_from_month, amount_minor, created_at, updated_at)
        VALUES (?, 'overall', 'overall', NULL, 202613, 100, ?, ?)`,
       [nextUuid(), FIXED_NOW, FIXED_NOW],
     );
-    testDb.connection.exec('PRAGMA ignore_check_constraints = OFF');
+    await testDb.connection.exec('PRAGMA ignore_check_constraints = OFF');
     const malformed = requireDbFailure(
-      expectErr(listBudgetVersionsForTarget(testDb.db, 'overall')),
+      await expectErr(listBudgetVersionsForTarget(testDb.db, 'overall')),
     );
     expect(malformed.code).toBe(IncidentCode.DB_QUERY_FAILED);
 
-    testDb.connection.exec('DROP TABLE budget_versions');
+    await testDb.connection.exec('DROP TABLE budget_versions');
     const dropped = requireDbFailure(
-      expectErr(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: CURRENT_MONTH })),
+      await expectErr(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: CURRENT_MONTH }),
+      ),
     );
     expect(dropped.code).toBe(IncidentCode.DB_QUERY_FAILED);
     expect(dropped.context.sqliteMessage).toContain('no such table');
@@ -220,7 +242,7 @@ describe('budgets-repo lookup and listing', () => {
 });
 
 describe('budgets-repo set and remove semantics', () => {
-  it('validates set inputs and rejects invalid targets', () => {
+  it('validates set inputs and rejects invalid targets', async () => {
     const base = {
       target: OVERALL_TARGET,
       amountMinor: 1000,
@@ -241,11 +263,11 @@ describe('budgets-repo set and remove semantics', () => {
     ];
     for (const bad of invalidCases) {
       const result = setBudget(testDb.db, bad as unknown as Parameters<typeof setBudget>[1]);
-      expect(requireValidationError(expectErr(result)).kind).toBe('validation');
+      expect(requireValidationError(await expectErr(result)).kind).toBe('validation');
     }
 
-    const archivedId = createExpenseCategory('Archived Target');
-    expectOk(
+    const archivedId = await createExpenseCategory('Archived Target');
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: archivedId,
         currentMonth: CURRENT_MONTH,
@@ -254,7 +276,7 @@ describe('budgets-repo set and remove semantics', () => {
       }),
     );
     const archived = requireValidationError(
-      expectErr(
+      await expectErr(
         setBudget(testDb.db, {
           ...base,
           target: categoryTarget(archivedId),
@@ -265,7 +287,7 @@ describe('budgets-repo set and remove semantics', () => {
     expect(archived.code).toBe('category_archived');
 
     const income = requireValidationError(
-      expectErr(
+      await expectErr(
         setBudget(testDb.db, {
           ...base,
           target: categoryTarget(PRESET_SALARY),
@@ -274,11 +296,11 @@ describe('budgets-repo set and remove semantics', () => {
       ),
     );
     expect(income.code).toBe('kind_mismatch');
-    expect(expectOk(listBudgetVersionsForExport(testDb.db))).toEqual([]);
+    expect(await expectOk(listBudgetVersionsForExport(testDb.db))).toEqual([]);
   });
 
-  it('sets and upserts at the current month, deletes future versions, and never changes past rows', () => {
-    const first = expectOk(setAmount(OVERALL_TARGET, 1000, mk(202601)));
+  it('sets and upserts at the current month, deletes future versions, and never changes past rows', async () => {
+    const first = await expectOk(setAmount(OVERALL_TARGET, 1000, mk(202601)));
     expect(first).toMatchObject({
       targetKey: 'overall',
       scope: 'overall',
@@ -288,11 +310,11 @@ describe('budgets-repo set and remove semantics', () => {
       createdAt: FIXED_NOW,
       updatedAt: FIXED_NOW,
     });
-    const third = expectOk(setAmount(OVERALL_TARGET, 3000, mk(202603), LATER_NOW));
-    const second = expectOk(setAmount(OVERALL_TARGET, 2000, mk(202602), LATER_NOW));
+    const third = await expectOk(setAmount(OVERALL_TARGET, 3000, mk(202603), LATER_NOW));
+    const second = await expectOk(setAmount(OVERALL_TARGET, 2000, mk(202602), LATER_NOW));
     expect(second.createdAt).toBe(LATER_NOW);
 
-    const afterMid = expectOk(listBudgetVersionsForTarget(testDb.db, 'overall'));
+    const afterMid = await expectOk(listBudgetVersionsForTarget(testDb.db, 'overall'));
     expect(afterMid.map((version) => [version.effectiveFromMonth, version.amountMinor])).toEqual([
       [202601, 1000],
       [202602, 2000],
@@ -300,7 +322,7 @@ describe('budgets-repo set and remove semantics', () => {
     expect(afterMid.find((version) => version.id === third.id)).toBeUndefined();
     expect(afterMid.find((version) => version.id === first.id)).toEqual(first);
 
-    const upsert = expectOk(setAmount(OVERALL_TARGET, 2500, mk(202602), LATER_NOW));
+    const upsert = await expectOk(setAmount(OVERALL_TARGET, 2500, mk(202602), LATER_NOW));
     expect(upsert).toMatchObject({
       id: second.id,
       effectiveFromMonth: 202602,
@@ -309,17 +331,25 @@ describe('budgets-repo set and remove semantics', () => {
       updatedAt: LATER_NOW,
     });
     expect(
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202601) })),
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202601) }),
+      ),
     ).toBe(1000);
     expect(
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202602) })),
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202602) }),
+      ),
     ).toBe(2500);
     expect(
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202603) })),
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202603) }),
+      ),
     ).toBe(2500);
 
-    const categoryId = createExpenseCategory('Category Budget');
-    const categoryBudget = expectOk(setAmount(categoryTarget(categoryId), 5000, CURRENT_MONTH));
+    const categoryId = await createExpenseCategory('Category Budget');
+    const categoryBudget = await expectOk(
+      setAmount(categoryTarget(categoryId), 5000, CURRENT_MONTH),
+    );
     expect(categoryBudget).toMatchObject({
       targetKey: categoryId,
       scope: 'category',
@@ -327,10 +357,10 @@ describe('budgets-repo set and remove semantics', () => {
     });
   });
 
-  it('maps SQL failure when reusing a budget version id on a new month', () => {
+  it('maps SQL failure when reusing a budget version id on a new month', async () => {
     const reusedId = nextUuid();
-    expectOk(setAmount(OVERALL_TARGET, 1000, mk(202601)));
-    expectOk(
+    await expectOk(setAmount(OVERALL_TARGET, 1000, mk(202601)));
+    await expectOk(
       setBudget(testDb.db, {
         target: OVERALL_TARGET,
         amountMinor: 2000,
@@ -340,7 +370,7 @@ describe('budgets-repo set and remove semantics', () => {
       }),
     );
     const failure = requireDbFailure(
-      expectErr(
+      await expectErr(
         setBudget(testDb.db, {
           target: OVERALL_TARGET,
           amountMinor: 3000,
@@ -354,16 +384,16 @@ describe('budgets-repo set and remove semantics', () => {
     expect(failure.context.reason).toBe('constraint');
   });
 
-  it('removes budgets with null versions, future deletion, and idempotent no-ops', () => {
+  it('removes budgets with null versions, future deletion, and idempotent no-ops', async () => {
     // Fresh target: no-op.
-    expect(expectOk(removeAt(OVERALL_TARGET, CURRENT_MONTH))).toEqual({
+    expect(await expectOk(removeAt(OVERALL_TARGET, CURRENT_MONTH))).toEqual({
       changed: false,
       version: null,
     });
 
     // No row at current and an earlier non-null effective budget: insert null at current.
-    expectOk(setAmount(OVERALL_TARGET, 1000, mk(202601)));
-    const inserted = expectOk(removeAt(OVERALL_TARGET, mk(202605)));
+    await expectOk(setAmount(OVERALL_TARGET, 1000, mk(202601)));
+    const inserted = await expectOk(removeAt(OVERALL_TARGET, mk(202605)));
     expect(inserted.changed).toBe(true);
     expect(inserted.version).toMatchObject({
       targetKey: 'overall',
@@ -373,18 +403,26 @@ describe('budgets-repo set and remove semantics', () => {
       updatedAt: LATER_NOW,
     });
     expect(
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202601) })),
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202601) }),
+      ),
     ).toBe(1000);
     expect(
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202605) })),
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202605) }),
+      ),
     ).toBeNull();
     expect(
-      expectOk(getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202606) })),
+      await expectOk(
+        getBudgetForMonth(testDb.db, { target: OVERALL_TARGET, monthKey: mk(202606) }),
+      ),
     ).toBeNull();
 
     // Setting at an earlier month deletes the future null version and inserts current.
-    const current = expectOk(setAmount(OVERALL_TARGET, 2000, mk(202602), LATER_NOW));
-    const removed = expectOk(removeAt(OVERALL_TARGET, mk(202602), '2030-01-02T00:00:00.000Z'));
+    const current = await expectOk(setAmount(OVERALL_TARGET, 2000, mk(202602), LATER_NOW));
+    const removed = await expectOk(
+      removeAt(OVERALL_TARGET, mk(202602), '2030-01-02T00:00:00.000Z'),
+    );
     expect(removed.changed).toBe(true);
     expect(removed.version).toMatchObject({
       id: current.id,
@@ -394,7 +432,7 @@ describe('budgets-repo set and remove semantics', () => {
       updatedAt: '2030-01-02T00:00:00.000Z',
     });
     expect(
-      expectOk(listBudgetVersionsForTarget(testDb.db, 'overall')).map((version) => [
+      (await expectOk(listBudgetVersionsForTarget(testDb.db, 'overall'))).map((version) => [
         version.effectiveFromMonth,
         version.amountMinor,
       ]),
@@ -404,16 +442,21 @@ describe('budgets-repo set and remove semantics', () => {
     ]);
 
     // Already null at current and no future: idempotent no-op without writing.
-    const noop = expectOk(removeAt(OVERALL_TARGET, mk(202602), '2030-01-03T00:00:00.000Z'));
+    const noop = await expectOk(removeAt(OVERALL_TARGET, mk(202602), '2030-01-03T00:00:00.000Z'));
     expect(noop).toEqual({ changed: false, version: null });
     expect(
-      expectOk(getBudgetVersionAt(testDb.db, { targetKey: 'overall', monthKey: mk(202602) }))
-        ?.updatedAt,
+      (
+        await expectOk(
+          getBudgetVersionAt(testDb.db, { targetKey: 'overall', monthKey: mk(202602) }),
+        )
+      )?.updatedAt,
     ).toBe('2030-01-02T00:00:00.000Z');
 
     // Current is null but a future version exists: delete future and touch updated_at.
-    expectOk(setAmount(OVERALL_TARGET, 4000, mk(202604)));
-    const cleaned = expectOk(removeAt(OVERALL_TARGET, mk(202602), '2030-01-04T00:00:00.000Z'));
+    await expectOk(setAmount(OVERALL_TARGET, 4000, mk(202604)));
+    const cleaned = await expectOk(
+      removeAt(OVERALL_TARGET, mk(202602), '2030-01-04T00:00:00.000Z'),
+    );
     expect(cleaned.changed).toBe(true);
     expect(cleaned.version).toMatchObject({
       id: current.id,
@@ -422,24 +465,24 @@ describe('budgets-repo set and remove semantics', () => {
       updatedAt: '2030-01-04T00:00:00.000Z',
     });
     expect(
-      expectOk(getBudgetVersionAt(testDb.db, { targetKey: 'overall', monthKey: mk(202604) })),
+      await expectOk(getBudgetVersionAt(testDb.db, { targetKey: 'overall', monthKey: mk(202604) })),
     ).toBeNull();
 
     // Only a future version and no current budget: delete future, no null row.
-    const categoryId = createExpenseCategory('Future Only Removal');
-    expectOk(setAmount(categoryTarget(categoryId), 7000, mk(202606)));
-    const futureRemoved = expectOk(removeAt(categoryTarget(categoryId), mk(202603)));
+    const categoryId = await createExpenseCategory('Future Only Removal');
+    await expectOk(setAmount(categoryTarget(categoryId), 7000, mk(202606)));
+    const futureRemoved = await expectOk(removeAt(categoryTarget(categoryId), mk(202603)));
     expect(futureRemoved).toEqual({ changed: true, version: null });
-    expect(expectOk(listBudgetVersionsForTarget(testDb.db, categoryId))).toEqual([]);
+    expect(await expectOk(listBudgetVersionsForTarget(testDb.db, categoryId))).toEqual([]);
 
     // No current and no future: no-op.
-    expect(expectOk(removeAt(categoryTarget(categoryId), mk(202603)))).toEqual({
+    expect(await expectOk(removeAt(categoryTarget(categoryId), mk(202603)))).toEqual({
       changed: false,
       version: null,
     });
   });
 
-  it('validates remove inputs and rejects archived or income category targets', () => {
+  it('validates remove inputs and rejects archived or income category targets', async () => {
     const base = {
       target: OVERALL_TARGET,
       currentMonth: CURRENT_MONTH,
@@ -455,10 +498,10 @@ describe('budgets-repo set and remove semantics', () => {
     ];
     for (const bad of invalidCases) {
       const result = removeBudget(testDb.db, bad as unknown as Parameters<typeof removeBudget>[1]);
-      expect(requireValidationError(expectErr(result)).kind).toBe('validation');
+      expect(requireValidationError(await expectErr(result)).kind).toBe('validation');
     }
-    const archivedId = createExpenseCategory('Archived Remove');
-    expectOk(
+    const archivedId = await createExpenseCategory('Archived Remove');
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: archivedId,
         currentMonth: CURRENT_MONTH,
@@ -467,7 +510,7 @@ describe('budgets-repo set and remove semantics', () => {
       }),
     );
     const archived = requireValidationError(
-      expectErr(
+      await expectErr(
         removeBudget(testDb.db, {
           ...base,
           target: categoryTarget(archivedId),
@@ -480,8 +523,8 @@ describe('budgets-repo set and remove semantics', () => {
 });
 
 describe('budgets-repo current month and history views', () => {
-  it('builds current budgets with active rows and category-sum warning', () => {
-    expect(expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }))).toEqual({
+  it('builds current budgets with active rows and category-sum warning', async () => {
+    expect(await expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }))).toEqual({
       monthKey: CURRENT_MONTH,
       overall: null,
       categoryBudgets: [],
@@ -489,12 +532,12 @@ describe('budgets-repo current month and history views', () => {
       categorySumOverBy: null,
     });
 
-    expectOk(setAmount(OVERALL_TARGET, 10000, CURRENT_MONTH));
-    expectOk(setAmount(categoryTarget(PRESET_FOOD), 6000, CURRENT_MONTH));
-    expectOk(setAmount(categoryTarget(PRESET_TRANSPORT), 5000, CURRENT_MONTH));
-    expectOk(setAmount(categoryTarget(PRESET_TRANSPORT), 8000, mk(203003)));
+    await expectOk(setAmount(OVERALL_TARGET, 10000, CURRENT_MONTH));
+    await expectOk(setAmount(categoryTarget(PRESET_FOOD), 6000, CURRENT_MONTH));
+    await expectOk(setAmount(categoryTarget(PRESET_TRANSPORT), 5000, CURRENT_MONTH));
+    await expectOk(setAmount(categoryTarget(PRESET_TRANSPORT), 8000, mk(203003)));
 
-    let current = expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
+    let current = await expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
     expect(current.overall).toBe(10000);
     expect(current.categoryBudgets.map((row) => [row.category.id, row.amountMinor])).toEqual([
       [PRESET_FOOD, 6000],
@@ -503,18 +546,18 @@ describe('budgets-repo current month and history views', () => {
     expect(current.categorySum).toBe(11000);
     expect(current.categorySumOverBy).toBe(1000);
 
-    expectOk(setAmount(OVERALL_TARGET, 15000, CURRENT_MONTH, LATER_NOW));
-    current = expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
+    await expectOk(setAmount(OVERALL_TARGET, 15000, CURRENT_MONTH, LATER_NOW));
+    current = await expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
     expect(current.categorySumOverBy).toBeNull();
 
-    expectOk(removeAt(categoryTarget(PRESET_FOOD), CURRENT_MONTH));
-    current = expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
+    await expectOk(removeAt(categoryTarget(PRESET_FOOD), CURRENT_MONTH));
+    current = await expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
     expect(current.categoryBudgets.map((row) => row.category.id)).toEqual([PRESET_TRANSPORT]);
     expect(current.categorySum).toBe(5000);
 
     // Archived categories have been nulled and are not shown.
-    expectOk(setAmount(categoryTarget(PRESET_SHOPPING), 2000, CURRENT_MONTH));
-    expectOk(
+    await expectOk(setAmount(categoryTarget(PRESET_SHOPPING), 2000, CURRENT_MONTH));
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: PRESET_SHOPPING,
         currentMonth: CURRENT_MONTH,
@@ -522,13 +565,13 @@ describe('budgets-repo current month and history views', () => {
         newBudgetVersionId: nextUuid(),
       }),
     );
-    current = expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
+    current = await expectOk(getCurrentBudgets(testDb.db, { currentMonth: CURRENT_MONTH }));
     expect(current.categoryBudgets.map((row) => row.category.id)).not.toContain(PRESET_SHOPPING);
     expect(current.categorySum).toBe(5000);
 
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           getCurrentBudgets(testDb.db, {
             currentMonth: 202613 as unknown as ReturnType<typeof mk>,
           }),
@@ -537,15 +580,15 @@ describe('budgets-repo current month and history views', () => {
     ).toBe('input_invalid');
   });
 
-  it('lists budget history scopes for overall plus used expense categories', () => {
-    const fresh = expectOk(listBudgetHistoryScopes(testDb.db));
+  it('lists budget history scopes for overall plus used expense categories', async () => {
+    const fresh = await expectOk(listBudgetHistoryScopes(testDb.db));
     expect(fresh.map((scope: BudgetHistoryScope) => scope.targetKey)).toEqual(['overall']);
     expect(fresh[0]).toMatchObject({ target: OVERALL_TARGET, category: null });
 
-    addExpense(PRESET_FOOD, 1000, TODAY);
-    expectOk(setAmount(categoryTarget(PRESET_TRANSPORT), 2000, CURRENT_MONTH));
+    await addExpense(PRESET_FOOD, 1000, TODAY);
+    await expectOk(setAmount(categoryTarget(PRESET_TRANSPORT), 2000, CURRENT_MONTH));
     // Income entries and income categories do not create budget scopes.
-    expectOk(
+    await expectOk(
       createEntry(testDb.db, {
         id: nextUuid(),
         kind: 'income',
@@ -558,8 +601,8 @@ describe('budgets-repo current month and history views', () => {
       }),
     );
     // Archived expense categories with an entry or budget version remain included.
-    addExpense(PRESET_SHOPPING, 300, TODAY);
-    expectOk(
+    await addExpense(PRESET_SHOPPING, 300, TODAY);
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: PRESET_SHOPPING,
         currentMonth: CURRENT_MONTH,
@@ -567,8 +610,8 @@ describe('budgets-repo current month and history views', () => {
         newBudgetVersionId: nextUuid(),
       }),
     );
-    addExpense(PRESET_HEALTH, 200, TODAY);
-    expectOk(
+    await addExpense(PRESET_HEALTH, 200, TODAY);
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: PRESET_HEALTH,
         currentMonth: CURRENT_MONTH,
@@ -577,9 +620,9 @@ describe('budgets-repo current month and history views', () => {
       }),
     );
     // Unused active custom category is excluded.
-    createExpenseCategory('Unused Scope');
+    await createExpenseCategory('Unused Scope');
 
-    const scopes = expectOk(listBudgetHistoryScopes(testDb.db));
+    const scopes = await expectOk(listBudgetHistoryScopes(testDb.db));
     expect(scopes.map((scope) => scope.targetKey)).toEqual([
       'overall',
       PRESET_FOOD,
@@ -591,17 +634,17 @@ describe('budgets-repo current month and history views', () => {
     expect(scopes[4]?.category?.id).toBe(PRESET_SHOPPING);
   });
 
-  it('builds budget history rows for overall and category scopes', () => {
+  it('builds budget history rows for overall and category scopes', async () => {
     const trackingStart = ld('2030-01-01');
     const todayDate = ld('2030-04-15');
     // Overall: complete months Jan, Feb, Mar 2030; April excluded.
-    addExpense(PRESET_FOOD, 800000, '2030-01-15');
-    addExpense(PRESET_TRANSPORT, 200000, '2030-01-20');
-    addExpense(PRESET_FOOD, 950000, '2030-02-10');
-    addExpense(PRESET_FOOD, 1200000, '2030-03-05');
-    addExpense(PRESET_FOOD, 999999, '2030-04-01');
-    addExpense(PRESET_FOOD, 500000, '2029-12-10');
-    expectOk(
+    await addExpense(PRESET_FOOD, 800000, '2030-01-15');
+    await addExpense(PRESET_TRANSPORT, 200000, '2030-01-20');
+    await addExpense(PRESET_FOOD, 950000, '2030-02-10');
+    await addExpense(PRESET_FOOD, 1200000, '2030-03-05');
+    await addExpense(PRESET_FOOD, 999999, '2030-04-01');
+    await addExpense(PRESET_FOOD, 500000, '2029-12-10');
+    await expectOk(
       createEntry(testDb.db, {
         id: nextUuid(),
         kind: 'income',
@@ -613,10 +656,10 @@ describe('budgets-repo current month and history views', () => {
         nowUtc: ENTRY_CLOCK,
       }),
     );
-    expectOk(setAmount(OVERALL_TARGET, 900000, mk(203001)));
-    expectOk(setAmount(OVERALL_TARGET, 1100000, mk(203003)));
+    await expectOk(setAmount(OVERALL_TARGET, 900000, mk(203001)));
+    await expectOk(setAmount(OVERALL_TARGET, 1100000, mk(203003)));
 
-    const overall = expectOk(
+    const overall = await expectOk(
       getBudgetHistoryRows(testDb.db, {
         target: OVERALL_TARGET,
         trackingStartedOn: trackingStart,
@@ -662,12 +705,12 @@ describe('budgets-repo current month and history views', () => {
 
     // Category scope starts at max(tracking start, category createdOn), so a
     // mid-month creation excludes the partial month itself.
-    const categoryId = createExpenseCategory('Month Start Cafe', '2030-01-10');
-    addExpense(categoryId, 999, '2030-01-20');
-    addExpense(categoryId, 400, '2030-02-15');
-    addExpense(categoryId, 700, '2030-03-10');
-    expectOk(setAmount(categoryTarget(categoryId), 800, mk(203001)));
-    const categoryHistory = expectOk(
+    const categoryId = await createExpenseCategory('Month Start Cafe', '2030-01-10');
+    await addExpense(categoryId, 999, '2030-01-20');
+    await addExpense(categoryId, 400, '2030-02-15');
+    await addExpense(categoryId, 700, '2030-03-10');
+    await expectOk(setAmount(categoryTarget(categoryId), 800, mk(203001)));
+    const categoryHistory = await expectOk(
       getBudgetHistoryRows(testDb.db, {
         target: categoryTarget(categoryId),
         trackingStartedOn: trackingStart,
@@ -681,7 +724,7 @@ describe('budgets-repo current month and history views', () => {
     ]);
 
     // No complete months yet.
-    const empty = expectOk(
+    const empty = await expectOk(
       getBudgetHistoryRows(testDb.db, {
         target: OVERALL_TARGET,
         trackingStartedOn: ld('2030-04-01'),
@@ -692,9 +735,9 @@ describe('budgets-repo current month and history views', () => {
     expect(empty.historyStartOn).toBe('2030-04-01');
   });
 
-  it('limits budget history to six complete months and validates inputs/targets', () => {
-    expectOk(setAmount(OVERALL_TARGET, 100, mk(202401)));
-    const history = expectOk(
+  it('limits budget history to six complete months and validates inputs/targets', async () => {
+    await expectOk(setAmount(OVERALL_TARGET, 100, mk(202401)));
+    const history = await expectOk(
       getBudgetHistoryRows(testDb.db, {
         target: OVERALL_TARGET,
         trackingStartedOn: ld('2024-01-01'),
@@ -707,7 +750,7 @@ describe('budgets-repo current month and history views', () => {
     ]);
 
     const invalidDate = requireValidationError(
-      expectErr(
+      await expectErr(
         getBudgetHistoryRows(testDb.db, {
           target: OVERALL_TARGET,
           trackingStartedOn: 'bad' as unknown as typeof TODAY,
@@ -717,7 +760,7 @@ describe('budgets-repo current month and history views', () => {
     );
     expect(invalidDate.field).toBe('trackingStartedOn');
     const invalidToday = requireValidationError(
-      expectErr(
+      await expectErr(
         getBudgetHistoryRows(testDb.db, {
           target: OVERALL_TARGET,
           trackingStartedOn: ld('2030-01-01'),
@@ -727,7 +770,7 @@ describe('budgets-repo current month and history views', () => {
     );
     expect(invalidToday.field).toBe('todayDate');
     const missing = requireValidationError(
-      expectErr(
+      await expectErr(
         getBudgetHistoryRows(testDb.db, {
           target: categoryTarget('missing'),
           trackingStartedOn: ld('2030-01-01'),
@@ -737,7 +780,7 @@ describe('budgets-repo current month and history views', () => {
     );
     expect(missing.code).toBe('category_not_found');
     const income = requireValidationError(
-      expectErr(
+      await expectErr(
         getBudgetHistoryRows(testDb.db, {
           target: categoryTarget(PRESET_SALARY),
           trackingStartedOn: ld('2030-01-01'),

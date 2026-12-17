@@ -50,8 +50,8 @@ function invalidReminder(
 }
 
 describe('settings-repo', () => {
-  it('reads the seeded settings row with defaults', () => {
-    const settings = expectOk(getSettings(testDb.db));
+  it('reads the seeded settings row with defaults', async () => {
+    const settings = await expectOk(getSettings(testDb.db));
     expect(settings).toMatchObject({
       id: 1,
       themeMode: 'system',
@@ -67,12 +67,12 @@ describe('settings-repo', () => {
     expect(settings?.updatedAt).toBe(settings?.createdAt);
   });
 
-  it('returns null when the settings row is missing and maps schema read failures', () => {
-    testDb.connection.exec('DELETE FROM app_settings');
-    expect(expectOk(getSettings(testDb.db))).toBeNull();
+  it('returns null when the settings row is missing and maps schema read failures', async () => {
+    await testDb.connection.exec('DELETE FROM app_settings');
+    expect(await expectOk(getSettings(testDb.db))).toBeNull();
 
-    testDb.connection.exec('DROP TABLE app_settings');
-    const failure = requireDbFailure(expectErr(getSettings(testDb.db)));
+    await testDb.connection.exec('DROP TABLE app_settings');
+    const failure = requireDbFailure(await expectErr(getSettings(testDb.db)));
     expect(failure.code).toBe(IncidentCode.DB_QUERY_FAILED);
     expect(failure.operation).toBe('settings.get');
     expect(failure.context.phase).toBe('query');
@@ -127,24 +127,28 @@ describe('settings-repo', () => {
     }
   });
 
-  it('updates theme mode and maps validation, missing row, and constraint failures', () => {
-    const updated = expectOk(updateThemeMode(testDb.db, { themeMode: 'dark', nowUtc: LATER_NOW }));
+  it('updates theme mode and maps validation, missing row, and constraint failures', async () => {
+    const updated = await expectOk(
+      updateThemeMode(testDb.db, { themeMode: 'dark', nowUtc: LATER_NOW }),
+    );
     expect(updated.themeMode).toBe('dark');
     expect(updated.updatedAt).toBe(LATER_NOW);
 
     expect(
       requireValidationError(
-        expectErr(updateThemeMode(testDb.db, { themeMode: 'sepia', nowUtc: LATER_NOW })),
+        await expectErr(updateThemeMode(testDb.db, { themeMode: 'sepia', nowUtc: LATER_NOW })),
       ).code,
     ).toBe('input_invalid');
     expect(
       requireValidationError(
-        expectErr(updateThemeMode(testDb.db, { themeMode: 'light', nowUtc: 'not-a-timestamp' })),
+        await expectErr(
+          updateThemeMode(testDb.db, { themeMode: 'light', nowUtc: 'not-a-timestamp' }),
+        ),
       ).field,
     ).toBe('nowUtc');
 
     const constraint = requireDbFailure(
-      expectErr(
+      await expectErr(
         updateThemeMode(testDb.db, {
           themeMode: 'light',
           nowUtc: '2000-01-01T00:00:00.000Z',
@@ -155,26 +159,26 @@ describe('settings-repo', () => {
     expect(constraint.context.phase).toBe('write');
     expect(constraint.context.reason).toBe('constraint');
 
-    testDb.connection.exec('DELETE FROM app_settings');
+    await testDb.connection.exec('DELETE FROM app_settings');
     const missing = requireDbFailure(
-      expectErr(updateThemeMode(testDb.db, { themeMode: 'light', nowUtc: LATER_NOW })),
+      await expectErr(updateThemeMode(testDb.db, { themeMode: 'light', nowUtc: LATER_NOW })),
     );
     expect(missing.context.reason).toBe('not_found');
   });
 
-  it('maps an invalid persisted settings row on write return', () => {
-    testDb.connection.exec('PRAGMA ignore_check_constraints = ON');
-    testDb.connection.exec('UPDATE app_settings SET reminder_hour = 99 WHERE id = 1');
-    testDb.connection.exec('PRAGMA ignore_check_constraints = OFF');
+  it('maps an invalid persisted settings row on write return', async () => {
+    await testDb.connection.exec('PRAGMA ignore_check_constraints = ON');
+    await testDb.connection.exec('UPDATE app_settings SET reminder_hour = 99 WHERE id = 1');
+    await testDb.connection.exec('PRAGMA ignore_check_constraints = OFF');
     const result = requireDbFailure(
-      expectErr(updateThemeMode(testDb.db, { themeMode: 'dark', nowUtc: LATER_NOW })),
+      await expectErr(updateThemeMode(testDb.db, { themeMode: 'dark', nowUtc: LATER_NOW })),
     );
     expect(result.code).toBe(IncidentCode.DB_WRITE_FAILED);
     expect(result.context.reason).toBe('invalid_settings');
   });
 
-  it('updates reminder preference, time, and setReminderEnabled helper', () => {
-    const updated = expectOk(
+  it('updates reminder preference, time, and setReminderEnabled helper', async () => {
+    const updated = await expectOk(
       updateReminderSettings(testDb.db, {
         reminderEnabled: false,
         reminderHour: 7,
@@ -189,33 +193,37 @@ describe('settings-repo', () => {
       updatedAt: LATER_NOW,
     });
 
-    const enabled = expectOk(setReminderEnabled(testDb.db, true, updated, LATER_NOW));
+    const enabled = await expectOk(setReminderEnabled(testDb.db, true, updated, LATER_NOW));
     expect(enabled.reminderEnabled).toBe(true);
     expect(enabled.reminderHour).toBe(7);
     expect(enabled.reminderMinute).toBe(45);
 
     expect(
-      requireValidationError(expectErr(invalidReminder({ ...updated, reminderEnabled: 1 }))),
+      requireValidationError(await expectErr(invalidReminder({ ...updated, reminderEnabled: 1 }))),
     ).toMatchObject({ code: 'input_invalid', field: 'reminderEnabled' });
     expect(
-      requireValidationError(expectErr(invalidReminder({ ...updated, reminderHour: 24 }))).field,
+      requireValidationError(await expectErr(invalidReminder({ ...updated, reminderHour: 24 })))
+        .field,
     ).toBe('reminderHour');
     expect(
-      requireValidationError(expectErr(invalidReminder({ ...updated, reminderHour: 1.5 }))).field,
+      requireValidationError(await expectErr(invalidReminder({ ...updated, reminderHour: 1.5 })))
+        .field,
     ).toBe('reminderHour');
     expect(
-      requireValidationError(expectErr(invalidReminder({ ...updated, reminderMinute: 60 }))).field,
+      requireValidationError(await expectErr(invalidReminder({ ...updated, reminderMinute: 60 })))
+        .field,
     ).toBe('reminderMinute');
     expect(
-      requireValidationError(expectErr(invalidReminder({ ...updated, reminderMinute: -1 }))).field,
+      requireValidationError(await expectErr(invalidReminder({ ...updated, reminderMinute: -1 })))
+        .field,
     ).toBe('reminderMinute');
     expect(
-      requireValidationError(expectErr(invalidReminder({ ...updated, nowUtc: 'bad' }))).field,
+      requireValidationError(await expectErr(invalidReminder({ ...updated, nowUtc: 'bad' }))).field,
     ).toBe('nowUtc');
 
-    testDb.connection.exec('DELETE FROM app_settings');
+    await testDb.connection.exec('DELETE FROM app_settings');
     const missing = requireDbFailure(
-      expectErr(
+      await expectErr(
         updateReminderSettings(testDb.db, {
           reminderEnabled: true,
           reminderHour: 9,
@@ -227,8 +235,8 @@ describe('settings-repo', () => {
     expect(missing.context.reason).toBe('not_found');
   });
 
-  it('completes onboarding once in a single update and rejects repeats', () => {
-    const completed = expectOk(
+  it('completes onboarding once in a single update and rejects repeats', async () => {
+    const completed = await expectOk(
       completeOnboarding(testDb.db, {
         themeMode: 'dark',
         reminderEnabled: false,
@@ -249,7 +257,7 @@ describe('settings-repo', () => {
     });
 
     const repeat = requireValidationError(
-      expectErr(
+      await expectErr(
         completeOnboarding(testDb.db, {
           themeMode: 'light',
           reminderEnabled: true,
@@ -262,7 +270,7 @@ describe('settings-repo', () => {
     );
     expect(repeat.code).toBe('input_invalid');
     expect(repeat.field).toBe('onboarding');
-    expect(expectOk(getSettings(testDb.db))?.themeMode).toBe('dark');
+    expect((await expectOk(getSettings(testDb.db)))?.themeMode).toBe('dark');
 
     const base = {
       themeMode: 'system',
@@ -282,7 +290,7 @@ describe('settings-repo', () => {
       { ...base, nowUtc: 'bad' },
     ];
     for (const bad of badInputs) {
-      const result = completeOnboarding(
+      const result = await completeOnboarding(
         testDb.db,
         bad as unknown as Parameters<typeof completeOnboarding>[1],
       );
@@ -290,9 +298,9 @@ describe('settings-repo', () => {
       if (!result.ok) expect(result.error.kind).toBe('validation');
     }
 
-    testDb.connection.exec('DELETE FROM app_settings');
+    await testDb.connection.exec('DELETE FROM app_settings');
     const missing = requireDbFailure(
-      expectErr(
+      await expectErr(
         completeOnboarding(testDb.db, {
           themeMode: 'system',
           reminderEnabled: true,
@@ -307,8 +315,8 @@ describe('settings-repo', () => {
     expect(missing.context.reason).toBe('not_found');
   });
 
-  it('updates last backup fields with validation and missing-row mapping', () => {
-    const updated = expectOk(
+  it('updates last backup fields with validation and missing-row mapping', async () => {
+    const updated = await expectOk(
       updateLastBackupInfo(testDb.db, {
         lastBackupAt: FIXED_NOW,
         lastBackupFileName: 'pharsi-backup-20261217-153000.json',
@@ -326,14 +334,14 @@ describe('settings-repo', () => {
       { lastBackupAt: FIXED_NOW, lastBackupFileName: 'a.json', nowUtc: 'bad' },
     ];
     for (const bad of badInputs) {
-      const result = updateLastBackupInfo(testDb.db, bad as unknown as UpdateLastBackupInput);
+      const result = await updateLastBackupInfo(testDb.db, bad as unknown as UpdateLastBackupInput);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.kind).toBe('validation');
     }
 
-    testDb.connection.exec('DELETE FROM app_settings');
+    await testDb.connection.exec('DELETE FROM app_settings');
     const missing = requireDbFailure(
-      expectErr(
+      await expectErr(
         updateLastBackupInfo(testDb.db, {
           lastBackupAt: FIXED_NOW,
           lastBackupFileName: 'a.json',
@@ -344,8 +352,8 @@ describe('settings-repo', () => {
     expect(missing.context.reason).toBe('not_found');
   });
 
-  it('accepts a tracking date at the minimum boundary', () => {
-    const completed = expectOk(
+  it('accepts a tracking date at the minimum boundary', async () => {
+    const completed = await expectOk(
       completeOnboarding(testDb.db, {
         themeMode: 'system',
         reminderEnabled: true,

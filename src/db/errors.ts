@@ -125,17 +125,33 @@ export interface SqliteErrorDetails {
   readonly reason: SafeReason;
 }
 
+const MAX_CAUSE_DEPTH = 4;
+
+function unwrapErrorCause(error: unknown): unknown {
+  let current = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
+    if (!isRecord(current) || current.cause === undefined || current.cause === current) {
+      break;
+    }
+    current = current.cause;
+  }
+  return current;
+}
+
 /** Extract only allowlisted SQLite error metadata; never raw error objects. */
 export function extractSqliteErrorDetails(error: unknown): SqliteErrorDetails {
+  // Drizzle wraps driver rejections in DrizzleQueryError with the SQLite error
+  // as `cause`; classify the underlying driver error when present.
+  const source = unwrapErrorCause(error);
   let message = '';
   let sqliteCode: number | undefined;
   let systemErrorCode: string | undefined;
 
-  if (error instanceof Error) message = error.message;
-  else if (typeof error === 'string') message = error;
+  if (source instanceof Error) message = source.message;
+  else if (typeof source === 'string') message = source;
 
-  if (isRecord(error)) {
-    const rawCode = error.code;
+  if (isRecord(source)) {
+    const rawCode = source.code;
     if (
       typeof rawCode === 'number' &&
       Number.isInteger(rawCode) &&
@@ -146,7 +162,7 @@ export function extractSqliteErrorDetails(error: unknown): SqliteErrorDetails {
     } else if (typeof rawCode === 'string' && SAFE_CODE_PATTERN.test(rawCode)) {
       systemErrorCode = rawCode;
     }
-    if (typeof error.message === 'string') message = error.message;
+    if (typeof source.message === 'string') message = source.message;
   }
 
   const sqliteMessage = message.length === 0 ? undefined : sanitizeSqliteMessage(message);
@@ -184,10 +200,13 @@ export function mapSqliteError(error: unknown, options: MapSqliteErrorOptions): 
   });
 }
 
-/** Run a read and map any thrown SQL/driver failure to a safe typed failure. */
-export function runQuery<T>(operation: string, fn: () => DbResult<T>): DbResult<T> {
+/** Run an async read and map thrown/rejected failures to a safe typed failure. */
+export async function runQuery<T>(
+  operation: string,
+  fn: () => DbResult<T> | Promise<DbResult<T>>,
+): Promise<DbResult<T>> {
   try {
-    return fn();
+    return await fn();
   } catch (error) {
     return err(
       mapSqliteError(error, {
@@ -199,10 +218,13 @@ export function runQuery<T>(operation: string, fn: () => DbResult<T>): DbResult<
   }
 }
 
-/** Run a write/transaction and map thrown SQL/driver failures to a typed failure. */
-export function runWrite<T>(operation: string, fn: () => DbResult<T>): DbResult<T> {
+/** Run an async write/transaction and map thrown/rejected failures to a typed failure. */
+export async function runWrite<T>(
+  operation: string,
+  fn: () => DbResult<T> | Promise<DbResult<T>>,
+): Promise<DbResult<T>> {
   try {
-    return fn();
+    return await fn();
   } catch (error) {
     return err(
       mapSqliteError(error, {

@@ -30,7 +30,7 @@ import {
   type BudgetVersion,
 } from '@/domain/budgets';
 import type { Category } from '@/domain/categories';
-import type { AppDatabase } from '@/db/database';
+import type { AppDatabase, AppDatabaseExecutor } from '@/db/database';
 import { runQuery, runWrite, type DbResult } from '@/db/errors';
 import {
   mapBudgetVersionRow,
@@ -94,12 +94,12 @@ function parseMonthInput(monthKey: number): MonthKey | null {
   return parseMonthKey(monthKey);
 }
 
-function latestEffectiveRow(
-  db: AppDatabase,
+async function latestEffectiveRow(
+  db: AppDatabaseExecutor,
   targetKey: string,
   monthKey: MonthKey,
-): BudgetVersionRow | undefined {
-  return db
+): Promise<BudgetVersionRow | undefined> {
+  return await db
     .select()
     .from(budgetVersions)
     .where(
@@ -119,31 +119,31 @@ function compareStrings(a: string, b: string): number {
   return 0;
 }
 
-export function getBudgetForMonth(
+export async function getBudgetForMonth(
   db: AppDatabase,
   input: GetBudgetForMonthInput,
-): DbResult<MinorUnits | null> {
+): Promise<DbResult<MinorUnits | null>> {
   const monthKey = parseMonthInput(input.monthKey);
   if (monthKey === null) {
     return err(validationError('input_invalid', { field: 'monthKey' }));
   }
-  return runQuery('budgets.lookup', () => {
-    const row = latestEffectiveRow(db, targetKeyOf(input.target), monthKey);
+  return runQuery('budgets.lookup', async () => {
+    const row = await latestEffectiveRow(db, targetKeyOf(input.target), monthKey);
     if (row === undefined) return ok(null);
     return ok(mapBudgetVersionRow(row).amountMinor);
   });
 }
 
-export function getBudgetVersionAt(
+export async function getBudgetVersionAt(
   db: AppDatabase,
   input: GetBudgetVersionAtInput,
-): DbResult<BudgetVersion | null> {
+): Promise<DbResult<BudgetVersion | null>> {
   const monthKey = parseMonthInput(input.monthKey);
   if (monthKey === null) {
     return err(validationError('input_invalid', { field: 'monthKey' }));
   }
-  return runQuery('budgets.getVersionAt', () => {
-    const row = db
+  return runQuery('budgets.getVersionAt', async () => {
+    const row = await db
       .select()
       .from(budgetVersions)
       .where(
@@ -157,12 +157,12 @@ export function getBudgetVersionAt(
   });
 }
 
-export function listBudgetVersionsForTarget(
+export async function listBudgetVersionsForTarget(
   db: AppDatabase,
   targetKey: string,
-): DbResult<BudgetVersion[]> {
-  return runQuery('budgets.listForTarget', () => {
-    const rows = db
+): Promise<DbResult<BudgetVersion[]>> {
+  return runQuery('budgets.listForTarget', async () => {
+    const rows = await db
       .select()
       .from(budgetVersions)
       .where(eq(budgetVersions.targetKey, targetKey))
@@ -172,17 +172,19 @@ export function listBudgetVersionsForTarget(
   });
 }
 
-export function listBudgetVersionsForExport(db: AppDatabase): DbResult<BudgetVersion[]> {
-  return runQuery('budgets.listForExport', () => {
-    const rows = db.select().from(budgetVersions).all().map(mapBudgetVersionRow);
+export async function listBudgetVersionsForExport(
+  db: AppDatabase,
+): Promise<DbResult<BudgetVersion[]>> {
+  return runQuery('budgets.listForExport', async () => {
+    const rows = (await db.select().from(budgetVersions).all()).map(mapBudgetVersionRow);
     return ok([...sortBudgetVersionsForExport(rows)]);
   });
 }
 
-export function setBudget(
+export async function setBudget(
   db: AppDatabase,
   input: SetBudgetRepositoryInput,
-): DbResult<BudgetVersion> {
+): Promise<DbResult<BudgetVersion>> {
   const currentMonth = parseMonthInput(input.currentMonth);
   if (currentMonth === null) {
     return err(validationError('input_invalid', { field: 'currentMonth' }));
@@ -197,9 +199,9 @@ export function setBudget(
   if (!isValidBudgetVersionId(input.newVersionId)) {
     return err(validationError('input_invalid', { field: 'newVersionId' }));
   }
-  return runWrite('budgets.set', () =>
-    db.transaction((tx) => {
-      const categoriesList = tx.select().from(categories).all().map(mapCategoryRow);
+  return runWrite('budgets.set', async () =>
+    db.transaction(async (tx) => {
+      const categoriesList = (await tx.select().from(categories).all()).map(mapCategoryRow);
       const targetResult = validateBudgetEditTarget(input.target, categoriesList);
       if (!targetResult.ok) return targetResult;
       const target = targetResult.value;
@@ -207,7 +209,8 @@ export function setBudget(
       const scope = target.scope;
       const categoryId = target.scope === 'category' ? target.categoryId : null;
 
-      tx.delete(budgetVersions)
+      await tx
+        .delete(budgetVersions)
         .where(
           and(
             eq(budgetVersions.targetKey, targetKey),
@@ -216,7 +219,7 @@ export function setBudget(
         )
         .run();
 
-      const existing = tx
+      const existing = await tx
         .select()
         .from(budgetVersions)
         .where(
@@ -228,40 +231,44 @@ export function setBudget(
         .get();
 
       if (existing !== undefined) {
-        const row = tx
-          .update(budgetVersions)
-          .set({ amountMinor: amount, updatedAt: input.nowUtc })
-          .where(eq(budgetVersions.id, existing.id))
-          .returning()
-          .all()[0];
+        const row = (
+          await tx
+            .update(budgetVersions)
+            .set({ amountMinor: amount, updatedAt: input.nowUtc })
+            .where(eq(budgetVersions.id, existing.id))
+            .returning()
+            .all()
+        )[0];
         if (row === undefined) throw new RangeError('Budget update returned no row');
         return ok(mapBudgetVersionRow(row));
       }
 
-      const row = tx
-        .insert(budgetVersions)
-        .values({
-          id: input.newVersionId,
-          targetKey,
-          scope,
-          categoryId,
-          effectiveFromMonth: currentMonth,
-          amountMinor: amount,
-          createdAt: input.nowUtc,
-          updatedAt: input.nowUtc,
-        })
-        .returning()
-        .all()[0];
+      const row = (
+        await tx
+          .insert(budgetVersions)
+          .values({
+            id: input.newVersionId,
+            targetKey,
+            scope,
+            categoryId,
+            effectiveFromMonth: currentMonth,
+            amountMinor: amount,
+            createdAt: input.nowUtc,
+            updatedAt: input.nowUtc,
+          })
+          .returning()
+          .all()
+      )[0];
       if (row === undefined) throw new RangeError('Budget insert returned no row');
       return ok(mapBudgetVersionRow(row));
     }),
   );
 }
 
-export function removeBudget(
+export async function removeBudget(
   db: AppDatabase,
   input: RemoveBudgetRepositoryInput,
-): DbResult<RemoveBudgetOutcome> {
+): Promise<DbResult<RemoveBudgetOutcome>> {
   const currentMonth = parseMonthInput(input.currentMonth);
   if (currentMonth === null) {
     return err(validationError('input_invalid', { field: 'currentMonth' }));
@@ -272,9 +279,9 @@ export function removeBudget(
   if (!isValidBudgetVersionId(input.newVersionId)) {
     return err(validationError('input_invalid', { field: 'newVersionId' }));
   }
-  return runWrite('budgets.remove', () =>
-    db.transaction((tx): DbResult<RemoveBudgetOutcome> => {
-      const categoriesList = tx.select().from(categories).all().map(mapCategoryRow);
+  return runWrite('budgets.remove', async () =>
+    db.transaction(async (tx): Promise<DbResult<RemoveBudgetOutcome>> => {
+      const categoriesList = (await tx.select().from(categories).all()).map(mapCategoryRow);
       const targetResult = validateBudgetEditTarget(input.target, categoriesList);
       if (!targetResult.ok) return targetResult;
       const target = targetResult.value;
@@ -282,7 +289,7 @@ export function removeBudget(
       const scope = target.scope;
       const categoryId = target.scope === 'category' ? target.categoryId : null;
 
-      const future = tx
+      const future = await tx
         .select({ id: budgetVersions.id })
         .from(budgetVersions)
         .where(
@@ -295,7 +302,8 @@ export function removeBudget(
         .get();
       const hadFuture = future !== undefined;
       if (hadFuture) {
-        tx.delete(budgetVersions)
+        await tx
+          .delete(budgetVersions)
           .where(
             and(
               eq(budgetVersions.targetKey, targetKey),
@@ -305,7 +313,7 @@ export function removeBudget(
           .run();
       }
 
-      const existing = tx
+      const existing = await tx
         .select()
         .from(budgetVersions)
         .where(
@@ -320,33 +328,37 @@ export function removeBudget(
         if (existing.amountMinor === null && !hadFuture) {
           return ok({ changed: false, version: null });
         }
-        const row = tx
-          .update(budgetVersions)
-          .set({ amountMinor: null, updatedAt: input.nowUtc })
-          .where(eq(budgetVersions.id, existing.id))
-          .returning()
-          .all()[0];
+        const row = (
+          await tx
+            .update(budgetVersions)
+            .set({ amountMinor: null, updatedAt: input.nowUtc })
+            .where(eq(budgetVersions.id, existing.id))
+            .returning()
+            .all()
+        )[0];
         if (row === undefined) throw new RangeError('Budget remove update returned no row');
         return ok({ changed: true, version: mapBudgetVersionRow(row) });
       }
 
-      const latest = latestEffectiveRow(tx, targetKey, currentMonth);
+      const latest = await latestEffectiveRow(tx, targetKey, currentMonth);
       const currentBudget = latest?.amountMinor ?? null;
       if (currentBudget !== null) {
-        const row = tx
-          .insert(budgetVersions)
-          .values({
-            id: input.newVersionId,
-            targetKey,
-            scope,
-            categoryId,
-            effectiveFromMonth: currentMonth,
-            amountMinor: null,
-            createdAt: input.nowUtc,
-            updatedAt: input.nowUtc,
-          })
-          .returning()
-          .all()[0];
+        const row = (
+          await tx
+            .insert(budgetVersions)
+            .values({
+              id: input.newVersionId,
+              targetKey,
+              scope,
+              categoryId,
+              effectiveFromMonth: currentMonth,
+              amountMinor: null,
+              createdAt: input.nowUtc,
+              updatedAt: input.nowUtc,
+            })
+            .returning()
+            .all()
+        )[0];
         if (row === undefined) throw new RangeError('Budget remove insert returned no row');
         return ok({ changed: true, version: mapBudgetVersionRow(row) });
       }
@@ -356,31 +368,32 @@ export function removeBudget(
   );
 }
 
-export function getCurrentBudgets(
+export async function getCurrentBudgets(
   db: AppDatabase,
   input: { readonly currentMonth: MonthKey },
-): DbResult<CurrentBudgetsView> {
+): Promise<DbResult<CurrentBudgetsView>> {
   const currentMonth = parseMonthInput(input.currentMonth);
   if (currentMonth === null) {
     return err(validationError('input_invalid', { field: 'currentMonth' }));
   }
-  return runQuery('budgets.current', () =>
-    db.transaction((tx) => {
-      const overallRow = latestEffectiveRow(tx, 'overall', currentMonth);
+  return runQuery('budgets.current', async () =>
+    db.transaction(async (tx): Promise<DbResult<CurrentBudgetsView>> => {
+      const overallRow = await latestEffectiveRow(tx, 'overall', currentMonth);
       const overall = overallRow === undefined ? null : mapBudgetVersionRow(overallRow).amountMinor;
 
-      const activeCategories = tx
-        .select()
-        .from(categories)
-        .where(and(eq(categories.kind, 'expense'), eq(categories.isArchived, false)))
-        .orderBy(asc(categories.sortOrder), asc(categories.nameKey), asc(categories.id))
-        .all()
-        .map(mapCategoryRow);
+      const activeCategories = (
+        await tx
+          .select()
+          .from(categories)
+          .where(and(eq(categories.kind, 'expense'), eq(categories.isArchived, false)))
+          .orderBy(asc(categories.sortOrder), asc(categories.nameKey), asc(categories.id))
+          .all()
+      ).map(mapCategoryRow);
 
       const categoryBudgets: CurrentBudgetCategoryRow[] = [];
       let sum = 0;
       for (const category of activeCategories) {
-        const row = latestEffectiveRow(tx, category.id, currentMonth);
+        const row = await latestEffectiveRow(tx, category.id, currentMonth);
         if (row === undefined) continue;
         const version = mapBudgetVersionRow(row);
         if (version.amountMinor === null) continue;
@@ -404,22 +417,25 @@ export function getCurrentBudgets(
   );
 }
 
-export function listBudgetHistoryScopes(db: AppDatabase): DbResult<readonly BudgetHistoryScope[]> {
-  return runQuery('budgets.historyScopes', () => {
-    const rows = db
-      .select()
-      .from(categories)
-      .where(
-        and(
-          eq(categories.kind, 'expense'),
-          sql`(
+export async function listBudgetHistoryScopes(
+  db: AppDatabase,
+): Promise<DbResult<readonly BudgetHistoryScope[]>> {
+  return runQuery('budgets.historyScopes', async () => {
+    const rows = (
+      await db
+        .select()
+        .from(categories)
+        .where(
+          and(
+            eq(categories.kind, 'expense'),
+            sql`(
             EXISTS (SELECT 1 FROM budget_versions bv WHERE bv.category_id = ${categories.id})
             OR EXISTS (SELECT 1 FROM entries e WHERE e.category_id = ${categories.id} AND e.kind = 'expense')
           )`,
-        ),
-      )
-      .all()
-      .map(mapCategoryRow);
+          ),
+        )
+        .all()
+    ).map(mapCategoryRow);
 
     const compareByNameId = (a: Category, b: Category): number =>
       compareStrings(a.nameKey, b.nameKey) || compareStrings(a.id, b.id);
@@ -447,21 +463,21 @@ export function listBudgetHistoryScopes(db: AppDatabase): DbResult<readonly Budg
   });
 }
 
-export function getBudgetHistoryRows(
+export async function getBudgetHistoryRows(
   db: AppDatabase,
   input: BudgetHistoryInput,
-): DbResult<BudgetHistoryRows> {
+): Promise<DbResult<BudgetHistoryRows>> {
   if (!isValidLocalDate(input.trackingStartedOn)) {
     return err(validationError('date_invalid', { field: 'trackingStartedOn' }));
   }
   if (!isValidLocalDate(input.todayDate)) {
     return err(validationError('date_invalid', { field: 'todayDate' }));
   }
-  return runQuery('budgets.historyRows', () =>
-    db.transaction((tx) => {
+  return runQuery('budgets.historyRows', async () =>
+    db.transaction(async (tx): Promise<DbResult<BudgetHistoryRows>> => {
       let categoriesList: Category[] = [];
       if (input.target.scope === 'category') {
-        const categoryRow = tx
+        const categoryRow = await tx
           .select()
           .from(categories)
           .where(eq(categories.id, input.target.categoryId))
@@ -480,12 +496,9 @@ export function getBudgetHistoryRows(
       const completeMonths = completeTrackedMonths(input.todayDate, historyStartOn, HISTORY_MONTHS);
 
       const targetKey = targetKeyOf(input.target);
-      const versions = tx
-        .select()
-        .from(budgetVersions)
-        .where(eq(budgetVersions.targetKey, targetKey))
-        .all()
-        .map(mapBudgetVersionRow);
+      const versions = (
+        await tx.select().from(budgetVersions).where(eq(budgetVersions.targetKey, targetKey)).all()
+      ).map(mapBudgetVersionRow);
 
       let entryRows: (typeof entries.$inferSelect)[] = [];
       if (completeMonths.length > 0) {
@@ -504,7 +517,7 @@ export function getBudgetHistoryRows(
         if (input.target.scope === 'category') {
           conditions.push(eq(entries.categoryId, input.target.categoryId));
         }
-        entryRows = tx
+        entryRows = await tx
           .select()
           .from(entries)
           .where(and(...conditions))

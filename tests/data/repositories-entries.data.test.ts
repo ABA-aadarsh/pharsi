@@ -99,8 +99,10 @@ function baseUpdate(overrides: Partial<UpdateEntryInput> = {}): UpdateEntryInput
 }
 
 describe('entries-repo create, update, delete', () => {
-  it('creates an entry with normalized text, persists it, and reads it back', () => {
-    const created = expectOk(createValid({ note: '  Hello \n  world  ', amountMinor: 125050 }));
+  it('creates an entry with normalized text, persists it, and reads it back', async () => {
+    const created = await expectOk(
+      createValid({ note: '  Hello \n  world  ', amountMinor: 125050 }),
+    );
     expect(created).toMatchObject({
       id: ENTRY_UUID_1,
       kind: 'expense',
@@ -111,10 +113,10 @@ describe('entries-repo create, update, delete', () => {
       createdAt: ENTRY_CLOCK,
       updatedAt: ENTRY_CLOCK,
     });
-    expect(expectOk(getEntryById(testDb.db, ENTRY_UUID_1))).toEqual(created);
-    expect(expectOk(getEntryById(testDb.db, 'missing'))).toBeNull();
+    expect(await expectOk(getEntryById(testDb.db, ENTRY_UUID_1))).toEqual(created);
+    expect(await expectOk(getEntryById(testDb.db, 'missing'))).toBeNull();
 
-    const emptyNote = expectOk(
+    const emptyNote = await expectOk(
       createValid({
         id: ENTRY_UUID_2,
         note: '   ',
@@ -125,7 +127,7 @@ describe('entries-repo create, update, delete', () => {
     expect(emptyNote.note).toBeNull();
   });
 
-  it('validates new entries before SQL and rejects invalid states', () => {
+  it('validates new entries before SQL and rejects invalid states', async () => {
     const badInputs: Record<string, unknown>[] = [
       { ...baseCreate(), today: 'bad-date' },
       { ...baseCreate(), id: 'not-a-uuid' },
@@ -143,12 +145,12 @@ describe('entries-repo create, update, delete', () => {
     ];
     for (const bad of badInputs) {
       const result = createEntry(testDb.db, bad as unknown as CreateEntryInput);
-      expect(requireValidationError(expectErr(result)).kind).toBe('validation');
+      expect(requireValidationError(await expectErr(result)).kind).toBe('validation');
     }
-    expect(expectOk(getEntryDateRange(testDb.db))).toEqual({ min: null, max: null });
+    expect(await expectOk(getEntryDateRange(testDb.db))).toEqual({ min: null, max: null });
 
     // Archived categories are rejected for new entries by domain validation.
-    expectOk(
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: PRESET_TRANSPORT,
         currentMonth: CURRENT_MONTH,
@@ -157,21 +159,21 @@ describe('entries-repo create, update, delete', () => {
       }),
     );
     const archived = requireValidationError(
-      expectErr(createValid({ categoryId: PRESET_TRANSPORT })),
+      await expectErr(createValid({ categoryId: PRESET_TRANSPORT })),
     );
     expect(archived.code).toBe('category_archived');
 
     // SQL failure on duplicate primary key maps to typed write failure.
-    expectOk(createValid());
-    const duplicate = requireDbFailure(expectErr(createValid()));
+    await expectOk(createValid());
+    const duplicate = requireDbFailure(await expectErr(createValid()));
     expect(duplicate.code).toBe(IncidentCode.DB_WRITE_FAILED);
     expect(duplicate.context.phase).toBe('write');
     expect(duplicate.context.reason).toBe('constraint');
   });
 
-  it('updates entries, preserves createdAt, treats no-op edits as unchanged, and handles archived categories', () => {
-    const created = expectOk(createValid({ note: 'first' }));
-    const updated = expectOk(
+  it('updates entries, preserves createdAt, treats no-op edits as unchanged, and handles archived categories', async () => {
+    const created = await expectOk(createValid({ note: 'first' }));
+    const updated = await expectOk(
       updateEntry(
         testDb.db,
         baseUpdate({
@@ -190,7 +192,7 @@ describe('entries-repo create, update, delete', () => {
       updatedAt: ENTRY_CLOCK_LATER,
     });
 
-    const noop = expectOk(
+    const noop = await expectOk(
       updateEntry(
         testDb.db,
         baseUpdate({
@@ -202,17 +204,19 @@ describe('entries-repo create, update, delete', () => {
     );
     expect(noop.changed).toBe(false);
     expect(noop.entry).toEqual(updated.entry);
-    expect(expectOk(getEntryById(testDb.db, ENTRY_UUID_1))?.updatedAt).toBe(ENTRY_CLOCK_LATER);
+    expect((await expectOk(getEntryById(testDb.db, ENTRY_UUID_1)))?.updatedAt).toBe(
+      ENTRY_CLOCK_LATER,
+    );
   });
 
-  it('allows editing an old entry whose category is archived only when category and kind stay valid', () => {
+  it('allows editing an old entry whose category is archived only when category and kind stay valid', async () => {
     // Insert via SQL to model an entry that existed before its category was archived.
-    testDb.connection.run(
+    await testDb.connection.run(
       `INSERT INTO entries (id, kind, amount_minor, category_id, note, occurred_on, created_at, updated_at)
        VALUES (?, 'expense', 1500, ?, NULL, ?, ?, ?)`,
       [ENTRY_UUID_1, PRESET_TRANSPORT, TODAY, ENTRY_CLOCK, ENTRY_CLOCK],
     );
-    expectOk(
+    await expectOk(
       archiveCategory(testDb.db, {
         categoryId: PRESET_TRANSPORT,
         currentMonth: CURRENT_MONTH,
@@ -221,7 +225,7 @@ describe('entries-repo create, update, delete', () => {
       }),
     );
 
-    const unchangedCategory = expectOk(
+    const unchangedCategory = await expectOk(
       updateEntry(
         testDb.db,
         baseUpdate({
@@ -233,7 +237,7 @@ describe('entries-repo create, update, delete', () => {
     );
     expect(unchangedCategory.entry.categoryId).toBe(PRESET_TRANSPORT);
 
-    const changedCategory = expectOk(
+    const changedCategory = await expectOk(
       updateEntry(
         testDb.db,
         baseUpdate({
@@ -247,7 +251,7 @@ describe('entries-repo create, update, delete', () => {
 
     // Reject an archived category when switching category back to it.
     const rejected = requireValidationError(
-      expectErr(
+      await expectErr(
         updateEntry(
           testDb.db,
           baseUpdate({
@@ -261,7 +265,7 @@ describe('entries-repo create, update, delete', () => {
     expect(rejected.code).toBe('category_archived');
 
     // Kind change with a matching active category works.
-    const kindChanged = expectOk(
+    const kindChanged = await expectOk(
       updateEntry(
         testDb.db,
         baseUpdate({
@@ -274,7 +278,7 @@ describe('entries-repo create, update, delete', () => {
     );
     expect(kindChanged.entry.kind).toBe('income');
 
-    expectOk(
+    await expectOk(
       updateEntry(
         testDb.db,
         baseUpdate({
@@ -288,15 +292,15 @@ describe('entries-repo create, update, delete', () => {
     );
   });
 
-  it('maps update validation errors and missing entries', () => {
-    expectOk(createValid());
+  it('maps update validation errors and missing entries', async () => {
+    await expectOk(createValid());
     const missing = requireValidationError(
-      expectErr(updateEntry(testDb.db, baseUpdate({ id: uuid(999) }))),
+      await expectErr(updateEntry(testDb.db, baseUpdate({ id: uuid(999) }))),
     );
     expect(missing.code).toBe('input_invalid');
 
     const invalidToday = requireValidationError(
-      expectErr(
+      await expectErr(
         updateEntry(testDb.db, {
           ...baseUpdate(),
           today: 'bad' as unknown as typeof TODAY,
@@ -306,12 +310,12 @@ describe('entries-repo create, update, delete', () => {
     expect(invalidToday.code).toBe('date_invalid');
 
     const domainError = requireValidationError(
-      expectErr(updateEntry(testDb.db, baseUpdate({ amountMinor: 0 }))),
+      await expectErr(updateEntry(testDb.db, baseUpdate({ amountMinor: 0 }))),
     );
     expect(domainError.code).toBe('amount_invalid');
 
     const oldNow = requireValidationError(
-      expectErr(
+      await expectErr(
         updateEntry(
           testDb.db,
           baseUpdate({
@@ -324,17 +328,17 @@ describe('entries-repo create, update, delete', () => {
     expect(oldNow.code).toBe('input_invalid');
   });
 
-  it('deletes entries idempotently', () => {
-    expectOk(createValid());
-    expect(expectOk(deleteEntry(testDb.db, ENTRY_UUID_1))).toEqual({ deleted: true });
-    expect(expectOk(getEntryById(testDb.db, ENTRY_UUID_1))).toBeNull();
-    expect(expectOk(deleteEntry(testDb.db, ENTRY_UUID_1))).toEqual({ deleted: false });
+  it('deletes entries idempotently', async () => {
+    await expectOk(createValid());
+    expect(await expectOk(deleteEntry(testDb.db, ENTRY_UUID_1))).toEqual({ deleted: true });
+    expect(await expectOk(getEntryById(testDb.db, ENTRY_UUID_1))).toBeNull();
+    expect(await expectOk(deleteEntry(testDb.db, ENTRY_UUID_1))).toEqual({ deleted: false });
   });
 });
 
 describe('entries-repo Today, History, summaries, and range queries', () => {
-  beforeEach(() => {
-    expectOk(
+  beforeEach(async () => {
+    await expectOk(
       createValid({
         id: ENTRY_UUID_1,
         kind: 'expense',
@@ -344,7 +348,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
         nowUtc: ENTRY_CLOCK,
       }),
     );
-    expectOk(
+    await expectOk(
       createValid({
         id: ENTRY_UUID_2,
         kind: 'expense',
@@ -354,7 +358,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
         nowUtc: ENTRY_CLOCK_2,
       }),
     );
-    expectOk(
+    await expectOk(
       createValid({
         id: ENTRY_UUID_3,
         kind: 'income',
@@ -364,7 +368,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
         nowUtc: ENTRY_CLOCK_3,
       }),
     );
-    expectOk(
+    await expectOk(
       createValid({
         id: ENTRY_UUID_4,
         kind: 'expense',
@@ -374,7 +378,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
         nowUtc: ENTRY_CLOCK,
       }),
     );
-    expectOk(
+    await expectOk(
       createValid({
         id: uuid(40),
         kind: 'income',
@@ -386,41 +390,43 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
     );
   });
 
-  it('lists Today entries in created-desc order and computes day totals', () => {
-    const todayEntries = expectOk(listEntriesForDate(testDb.db, { occurredOn: TODAY }));
+  it('lists Today entries in created-desc order and computes day totals', async () => {
+    const todayEntries = await expectOk(listEntriesForDate(testDb.db, { occurredOn: TODAY }));
     expect(todayEntries.map((entry) => entry.id)).toEqual([
       ENTRY_UUID_3,
       ENTRY_UUID_2,
       ENTRY_UUID_1,
     ]);
-    expect(expectOk(getDayTotals(testDb.db, { occurredOn: TODAY }))).toEqual({
+    expect(await expectOk(getDayTotals(testDb.db, { occurredOn: TODAY }))).toEqual({
       spent: 30000,
       received: 100000,
     });
-    expect(expectOk(getDayTotals(testDb.db, { occurredOn: '2029-12-05' }))).toEqual({
+    expect(await expectOk(getDayTotals(testDb.db, { occurredOn: '2029-12-05' }))).toEqual({
       spent: 0,
       received: 0,
     });
     expect(
-      requireValidationError(expectErr(listEntriesForDate(testDb.db, { occurredOn: 'bad' }))).code,
+      requireValidationError(await expectErr(listEntriesForDate(testDb.db, { occurredOn: 'bad' })))
+        .code,
     ).toBe('date_invalid');
     expect(
-      requireValidationError(expectErr(getDayTotals(testDb.db, { occurredOn: '2026-02-30' }))).code,
+      requireValidationError(await expectErr(getDayTotals(testDb.db, { occurredOn: '2026-02-30' })))
+        .code,
     ).toBe('date_invalid');
   });
 
-  it('computes full-month summary independent of filters', () => {
-    expect(expectOk(getMonthSummary(testDb.db, { monthKey: CURRENT_MONTH }))).toEqual({
+  it('computes full-month summary independent of filters', async () => {
+    expect(await expectOk(getMonthSummary(testDb.db, { monthKey: CURRENT_MONTH }))).toEqual({
       spent: 30000,
       received: 100000,
     });
-    expect(expectOk(getMonthSummary(testDb.db, { monthKey: mk(202912) }))).toEqual({
+    expect(await expectOk(getMonthSummary(testDb.db, { monthKey: mk(202912) }))).toEqual({
       spent: 1000,
       received: 5000,
     });
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           getMonthSummary(testDb.db, {
             monthKey: 203013 as unknown as typeof CURRENT_MONTH,
           }),
@@ -429,22 +435,24 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
     ).toBe('input_invalid');
   });
 
-  it('lists History entries with combined filters and orders newest date/created first', () => {
-    const allThisMonth = expectOk(listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH }));
+  it('lists History entries with combined filters and orders newest date/created first', async () => {
+    const allThisMonth = await expectOk(
+      listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH }),
+    );
     expect(allThisMonth.map((entry) => entry.id)).toEqual([
       ENTRY_UUID_3,
       ENTRY_UUID_2,
       ENTRY_UUID_1,
     ]);
-    const expenses = expectOk(
+    const expenses = await expectOk(
       listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH, kind: 'expense' }),
     );
     expect(expenses.map((entry) => entry.id)).toEqual([ENTRY_UUID_2, ENTRY_UUID_1]);
-    const income = expectOk(
+    const income = await expectOk(
       listEntriesForMonth(testDb.db, { monthKey: CURRENT_MONTH, kind: 'income' }),
     );
     expect(income.map((entry) => entry.id)).toEqual([ENTRY_UUID_3]);
-    const food = expectOk(
+    const food = await expectOk(
       listEntriesForMonth(testDb.db, {
         monthKey: CURRENT_MONTH,
         kind: 'expense',
@@ -452,9 +460,9 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
       }),
     );
     expect(food.map((entry) => entry.id)).toEqual([ENTRY_UUID_1]);
-    const previousMonth = expectOk(listEntriesForMonth(testDb.db, { monthKey: mk(202912) }));
+    const previousMonth = await expectOk(listEntriesForMonth(testDb.db, { monthKey: mk(202912) }));
     expect(previousMonth.map((entry) => entry.id)).toEqual([ENTRY_UUID_4, uuid(40)]);
-    const filteredEmpty = expectOk(
+    const filteredEmpty = await expectOk(
       listEntriesForMonth(testDb.db, {
         monthKey: CURRENT_MONTH,
         kind: 'income',
@@ -464,7 +472,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
     expect(filteredEmpty).toEqual([]);
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           listEntriesForMonth(testDb.db, {
             monthKey: CURRENT_MONTH,
             kind: 'other' as unknown as 'expense',
@@ -474,15 +482,15 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
     ).toBe('kind_invalid');
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           listEntriesForMonth(testDb.db, { monthKey: 0 as unknown as typeof CURRENT_MONTH }),
         ),
       ).code,
     ).toBe('input_invalid');
   });
 
-  it('lists entries in a date range with filters and reads date range', () => {
-    const range = expectOk(
+  it('lists entries in a date range with filters and reads date range', async () => {
+    const range = await expectOk(
       listEntriesInRange(testDb.db, {
         fromDate: YESTERDAY,
         toDate: TODAY,
@@ -491,13 +499,13 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
       }),
     );
     expect(range.map((entry) => entry.id)).toEqual([ENTRY_UUID_4, ENTRY_UUID_1]);
-    const reversed = expectOk(
+    const reversed = await expectOk(
       listEntriesInRange(testDb.db, { fromDate: TODAY, toDate: YESTERDAY }),
     );
     expect(reversed).toEqual([]);
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           listEntriesInRange(testDb.db, {
             fromDate: 'bad' as unknown as typeof TODAY,
             toDate: TODAY,
@@ -507,7 +515,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
     ).toBe('fromDate');
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           listEntriesInRange(testDb.db, {
             fromDate: TODAY,
             toDate: 'bad' as unknown as typeof TODAY,
@@ -517,7 +525,7 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
     ).toBe('toDate');
     expect(
       requireValidationError(
-        expectErr(
+        await expectErr(
           listEntriesInRange(testDb.db, {
             fromDate: YESTERDAY,
             toDate: TODAY,
@@ -527,22 +535,25 @@ describe('entries-repo Today, History, summaries, and range queries', () => {
       ).code,
     ).toBe('kind_invalid');
 
-    expect(expectOk(getEntryDateRange(testDb.db))).toEqual({
+    expect(await expectOk(getEntryDateRange(testDb.db))).toEqual({
       min: '2029-12-01',
       max: TODAY,
     });
   });
 
-  it('maps malformed entry rows and schema failures to typed query failures', () => {
-    testDb.connection.exec('PRAGMA ignore_check_constraints = ON');
-    testDb.connection.run('UPDATE entries SET occurred_on = ? WHERE id = ?', ['bad', ENTRY_UUID_1]);
-    testDb.connection.exec('PRAGMA ignore_check_constraints = OFF');
-    const malformed = requireDbFailure(expectErr(getEntryById(testDb.db, ENTRY_UUID_1)));
+  it('maps malformed entry rows and schema failures to typed query failures', async () => {
+    await testDb.connection.exec('PRAGMA ignore_check_constraints = ON');
+    await testDb.connection.run('UPDATE entries SET occurred_on = ? WHERE id = ?', [
+      'bad',
+      ENTRY_UUID_1,
+    ]);
+    await testDb.connection.exec('PRAGMA ignore_check_constraints = OFF');
+    const malformed = requireDbFailure(await expectErr(getEntryById(testDb.db, ENTRY_UUID_1)));
     expect(malformed.code).toBe(IncidentCode.DB_QUERY_FAILED);
 
-    testDb.connection.exec('DROP TABLE entries');
+    await testDb.connection.exec('DROP TABLE entries');
     const dropped = requireDbFailure(
-      expectErr(listEntriesForDate(testDb.db, { occurredOn: TODAY })),
+      await expectErr(listEntriesForDate(testDb.db, { occurredOn: TODAY })),
     );
     expect(dropped.code).toBe(IncidentCode.DB_QUERY_FAILED);
     expect(dropped.context.sqliteMessage).toContain('no such table');

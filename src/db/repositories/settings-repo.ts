@@ -145,9 +145,9 @@ function parseRowResult(row: AppSettingsRow, operation: string): DbResult<AppSet
   return ok(parsed.value);
 }
 
-export function getSettings(db: AppDatabase): DbResult<AppSettings | null> {
-  return runQuery('settings.get', () => {
-    const row = db.select().from(appSettings).where(eq(appSettings.id, 1)).get();
+export async function getSettings(db: AppDatabase): Promise<DbResult<AppSettings | null>> {
+  return runQuery('settings.get', async () => {
+    const row = await db.select().from(appSettings).where(eq(appSettings.id, 1)).get();
     if (row === undefined) return ok(null);
     const parsed = parseSettingsRecord({ ...row });
     if (!parsed.ok) {
@@ -168,7 +168,10 @@ export interface UpdateThemeInput {
   readonly nowUtc: string;
 }
 
-export function updateThemeMode(db: AppDatabase, input: UpdateThemeInput): DbResult<AppSettings> {
+export async function updateThemeMode(
+  db: AppDatabase,
+  input: UpdateThemeInput,
+): Promise<DbResult<AppSettings>> {
   if (!isThemeMode(input.themeMode)) {
     return err(validationError('input_invalid', { field: 'themeMode' }));
   }
@@ -176,13 +179,15 @@ export function updateThemeMode(db: AppDatabase, input: UpdateThemeInput): DbRes
     return err(validationError('input_invalid', { field: 'nowUtc' }));
   }
   const themeMode = input.themeMode;
-  return runWrite('settings.updateThemeMode', () => {
-    const row = db
-      .update(appSettings)
-      .set({ themeMode, updatedAt: input.nowUtc })
-      .where(eq(appSettings.id, 1))
-      .returning()
-      .all()[0];
+  return runWrite('settings.updateThemeMode', async () => {
+    const row = (
+      await db
+        .update(appSettings)
+        .set({ themeMode, updatedAt: input.nowUtc })
+        .where(eq(appSettings.id, 1))
+        .returning()
+        .all()
+    )[0];
     if (row === undefined) {
       return err(
         createDbFailure({
@@ -203,10 +208,10 @@ export interface UpdateReminderInput {
   readonly nowUtc: string;
 }
 
-export function updateReminderSettings(
+export async function updateReminderSettings(
   db: AppDatabase,
   input: UpdateReminderInput,
-): DbResult<AppSettings> {
+): Promise<DbResult<AppSettings>> {
   if (typeof input.reminderEnabled !== 'boolean') {
     return err(validationError('input_invalid', { field: 'reminderEnabled' }));
   }
@@ -223,18 +228,20 @@ export function updateReminderSettings(
   if (!isValidUtcTimestamp(input.nowUtc)) {
     return err(validationError('input_invalid', { field: 'nowUtc' }));
   }
-  return runWrite('settings.updateReminder', () => {
-    const row = db
-      .update(appSettings)
-      .set({
-        reminderEnabled: input.reminderEnabled,
-        reminderHour: input.reminderHour,
-        reminderMinute: input.reminderMinute,
-        updatedAt: input.nowUtc,
-      })
-      .where(eq(appSettings.id, 1))
-      .returning()
-      .all()[0];
+  return runWrite('settings.updateReminder', async () => {
+    const row = (
+      await db
+        .update(appSettings)
+        .set({
+          reminderEnabled: input.reminderEnabled,
+          reminderHour: input.reminderHour,
+          reminderMinute: input.reminderMinute,
+          updatedAt: input.nowUtc,
+        })
+        .where(eq(appSettings.id, 1))
+        .returning()
+        .all()
+    )[0];
     if (row === undefined) {
       return err(
         createDbFailure({
@@ -257,10 +264,10 @@ export interface CompleteOnboardingInput {
   readonly nowUtc: string;
 }
 
-export function completeOnboarding(
+export async function completeOnboarding(
   db: AppDatabase,
   input: CompleteOnboardingInput,
-): DbResult<AppSettings> {
+): Promise<DbResult<AppSettings>> {
   if (!isThemeMode(input.themeMode)) {
     return err(validationError('input_invalid', { field: 'themeMode' }));
   }
@@ -286,23 +293,25 @@ export function completeOnboarding(
   }
   const themeMode = input.themeMode;
   const nowUtc = input.nowUtc;
-  return runWrite('settings.completeOnboarding', () => {
-    const row = db
-      .update(appSettings)
-      .set({
-        themeMode,
-        reminderEnabled: input.reminderEnabled,
-        reminderHour: input.reminderHour,
-        reminderMinute: input.reminderMinute,
-        onboardingCompletedAt: nowUtc,
-        trackingStartedOn: localDate,
-        updatedAt: nowUtc,
-      })
-      .where(and(eq(appSettings.id, 1), isNull(appSettings.onboardingCompletedAt)))
-      .returning()
-      .all()[0];
+  return runWrite('settings.completeOnboarding', async () => {
+    const row = (
+      await db
+        .update(appSettings)
+        .set({
+          themeMode,
+          reminderEnabled: input.reminderEnabled,
+          reminderHour: input.reminderHour,
+          reminderMinute: input.reminderMinute,
+          onboardingCompletedAt: nowUtc,
+          trackingStartedOn: localDate,
+          updatedAt: nowUtc,
+        })
+        .where(and(eq(appSettings.id, 1), isNull(appSettings.onboardingCompletedAt)))
+        .returning()
+        .all()
+    )[0];
     if (row === undefined) {
-      const existing = db
+      const existing = await db
         .select({ onboardingCompletedAt: appSettings.onboardingCompletedAt })
         .from(appSettings)
         .where(eq(appSettings.id, 1))
@@ -328,10 +337,10 @@ export interface UpdateLastBackupInput {
   readonly nowUtc: string;
 }
 
-export function updateLastBackupInfo(
+export async function updateLastBackupInfo(
   db: AppDatabase,
   input: UpdateLastBackupInput,
-): DbResult<AppSettings> {
+): Promise<DbResult<AppSettings>> {
   if (!isValidUtcTimestamp(input.lastBackupAt)) {
     return err(validationError('input_invalid', { field: 'lastBackupAt' }));
   }
@@ -341,17 +350,19 @@ export function updateLastBackupInfo(
   if (!isValidUtcTimestamp(input.nowUtc)) {
     return err(validationError('input_invalid', { field: 'nowUtc' }));
   }
-  return runWrite('settings.updateLastBackup', () => {
-    const row = db
-      .update(appSettings)
-      .set({
-        lastBackupAt: input.lastBackupAt,
-        lastBackupFileName: input.lastBackupFileName,
-        updatedAt: input.nowUtc,
-      })
-      .where(eq(appSettings.id, 1))
-      .returning()
-      .all()[0];
+  return runWrite('settings.updateLastBackup', async () => {
+    const row = (
+      await db
+        .update(appSettings)
+        .set({
+          lastBackupAt: input.lastBackupAt,
+          lastBackupFileName: input.lastBackupFileName,
+          updatedAt: input.nowUtc,
+        })
+        .where(eq(appSettings.id, 1))
+        .returning()
+        .all()
+    )[0];
     if (row === undefined) {
       return err(
         createDbFailure({
@@ -365,12 +376,12 @@ export function updateLastBackupInfo(
   });
 }
 
-export function setReminderEnabled(
+export async function setReminderEnabled(
   db: AppDatabase,
   enabled: boolean,
   current: AppSettings,
   nowUtc: string,
-): DbResult<AppSettings> {
+): Promise<DbResult<AppSettings>> {
   return updateReminderSettings(db, {
     reminderEnabled: enabled,
     reminderHour: current.reminderHour,

@@ -23,7 +23,7 @@ import {
   type CategoryKind,
   type CategoryUpdatePatch,
 } from '@/domain/categories';
-import type { AppDatabase } from '@/db/database';
+import type { AppDatabase, AppDatabaseExecutor } from '@/db/database';
 import { runQuery, runWrite, type DbResult } from '@/db/errors';
 import { mapCategoryRow } from '@/db/repositories/mappers';
 import { budgetVersions, categories, entries as entriesTable } from '@/db/schema';
@@ -78,25 +78,28 @@ export interface DeleteCategoryInput {
   readonly categoryId: string;
 }
 
-export function getCategoryById(db: AppDatabase, categoryId: string): DbResult<Category | null> {
-  return runQuery('categories.getById', () => {
-    const row = db.select().from(categories).where(eq(categories.id, categoryId)).get();
+export async function getCategoryById(
+  db: AppDatabase,
+  categoryId: string,
+): Promise<DbResult<Category | null>> {
+  return runQuery('categories.getById', async () => {
+    const row = await db.select().from(categories).where(eq(categories.id, categoryId)).get();
     return ok(row === undefined ? null : mapCategoryRow(row));
   });
 }
 
-export function listCategories(
+export async function listCategories(
   db: AppDatabase,
   filter: CategoryListFilter = {},
-): DbResult<Category[]> {
-  return runQuery('categories.list', () => {
+): Promise<DbResult<Category[]>> {
+  return runQuery('categories.list', async () => {
     const conditions: SQL[] = [];
     if (filter.kind !== undefined) conditions.push(eq(categories.kind, filter.kind));
     if (filter.includeArchived === false) conditions.push(eq(categories.isArchived, false));
     const rows =
       conditions.length === 0
-        ? db.select().from(categories).all()
-        : db
+        ? await db.select().from(categories).all()
+        : await db
             .select()
             .from(categories)
             .where(and(...conditions))
@@ -105,12 +108,12 @@ export function listCategories(
   });
 }
 
-export function findActiveCategoryByName(
+export async function findActiveCategoryByName(
   db: AppDatabase,
   input: GetActiveCategoryByNameInput,
-): DbResult<Category | null> {
-  return runQuery('categories.findActiveByName', () => {
-    const row = db
+): Promise<DbResult<Category | null>> {
+  return runQuery('categories.findActiveByName', async () => {
+    const row = await db
       .select()
       .from(categories)
       .where(
@@ -125,9 +128,12 @@ export function findActiveCategoryByName(
   });
 }
 
-export function recentCategories(db: AppDatabase, kind: CategoryKind): DbResult<Category[]> {
-  return runQuery('categories.recent', () => {
-    const rows = db
+export async function recentCategories(
+  db: AppDatabase,
+  kind: CategoryKind,
+): Promise<DbResult<Category[]>> {
+  return runQuery('categories.recent', async () => {
+    const rows = await db
       .select({ ...getTableColumns(categories) })
       .from(categories)
       .leftJoin(
@@ -148,23 +154,26 @@ export function recentCategories(db: AppDatabase, kind: CategoryKind): DbResult<
   });
 }
 
-export function nextCategorySortOrder(db: AppDatabase, kind: CategoryKind): DbResult<number> {
-  return runQuery('categories.nextSortOrder', () => {
-    const row = db.get<{ nextOrder: unknown } | undefined>(
+export async function nextCategorySortOrder(
+  db: AppDatabase,
+  kind: CategoryKind,
+): Promise<DbResult<number>> {
+  return runQuery('categories.nextSortOrder', async () => {
+    const rows = await db.values<[unknown]>(
       sql`SELECT COALESCE(MAX(sort_order), -1) + 1 AS "nextOrder" FROM categories WHERE kind = ${kind}`,
     );
-    if (
-      row === undefined ||
-      typeof row.nextOrder !== 'number' ||
-      !Number.isInteger(row.nextOrder)
-    ) {
+    const nextOrder = rows[0]?.[0];
+    if (typeof nextOrder !== 'number' || !Number.isInteger(nextOrder)) {
       throw new RangeError('Could not compute next category sort order');
     }
-    return ok(row.nextOrder);
+    return ok(nextOrder);
   });
 }
 
-export function createCategory(db: AppDatabase, input: CreateCategoryInput): DbResult<Category> {
+export async function createCategory(
+  db: AppDatabase,
+  input: CreateCategoryInput,
+): Promise<DbResult<Category>> {
   if (!isValidCategoryId(input.id)) {
     return err(validationError('input_invalid', { field: 'id' }));
   }
@@ -175,9 +184,9 @@ export function createCategory(db: AppDatabase, input: CreateCategoryInput): DbR
   if (!isValidUtcTimestamp(input.nowUtc)) {
     return err(validationError('input_invalid', { field: 'nowUtc' }));
   }
-  return runWrite('categories.create', () =>
-    db.transaction((tx) => {
-      const existing = tx.select().from(categories).all().map(mapCategoryRow);
+  return runWrite('categories.create', async () =>
+    db.transaction(async (tx) => {
+      const existing = (await tx.select().from(categories).all()).map(mapCategoryRow);
       const validated = validateNewCategory(
         {
           kind: input.kind,
@@ -189,37 +198,42 @@ export function createCategory(db: AppDatabase, input: CreateCategoryInput): DbR
       );
       if (!validated.ok) return validated;
       const sortOrder = nextSortOrder(existing, validated.value.kind);
-      const row = tx
-        .insert(categories)
-        .values({
-          id: input.id,
-          kind: validated.value.kind,
-          name: validated.value.name,
-          nameKey: validated.value.nameKey,
-          iconKey: validated.value.iconKey,
-          colorKey: validated.value.colorKey,
-          sortOrder,
-          isArchived: false,
-          archivedAt: null,
-          createdOn,
-          createdAt: input.nowUtc,
-          updatedAt: input.nowUtc,
-        })
-        .returning()
-        .all()[0];
+      const row = (
+        await tx
+          .insert(categories)
+          .values({
+            id: input.id,
+            kind: validated.value.kind,
+            name: validated.value.name,
+            nameKey: validated.value.nameKey,
+            iconKey: validated.value.iconKey,
+            colorKey: validated.value.colorKey,
+            sortOrder,
+            isArchived: false,
+            archivedAt: null,
+            createdOn,
+            createdAt: input.nowUtc,
+            updatedAt: input.nowUtc,
+          })
+          .returning()
+          .all()
+      )[0];
       if (row === undefined) throw new RangeError('Category insert returned no row');
       return ok(mapCategoryRow(row));
     }),
   );
 }
 
-export function updateCategory(db: AppDatabase, input: UpdateCategoryInput): DbResult<Category> {
+export async function updateCategory(
+  db: AppDatabase,
+  input: UpdateCategoryInput,
+): Promise<DbResult<Category>> {
   if (!isValidUtcTimestamp(input.nowUtc)) {
     return err(validationError('input_invalid', { field: 'nowUtc' }));
   }
-  return runWrite('categories.update', () =>
-    db.transaction((tx) => {
-      const all = tx.select().from(categories).all().map(mapCategoryRow);
+  return runWrite('categories.update', async () =>
+    db.transaction(async (tx) => {
+      const all = (await tx.select().from(categories).all()).map(mapCategoryRow);
       const existing = all.find((category) => category.id === input.categoryId);
       if (existing === undefined) {
         return err(validationError('category_not_found', { field: 'categoryId' }));
@@ -232,25 +246,30 @@ export function updateCategory(db: AppDatabase, input: UpdateCategoryInput): DbR
       };
       const validated = validateCategoryUpdate(existing, patch, all);
       if (!validated.ok) return validated;
-      const row = tx
-        .update(categories)
-        .set({
-          name: validated.value.name,
-          nameKey: validated.value.nameKey,
-          iconKey: validated.value.iconKey,
-          colorKey: validated.value.colorKey,
-          updatedAt: input.nowUtc,
-        })
-        .where(eq(categories.id, input.categoryId))
-        .returning()
-        .all()[0];
+      const row = (
+        await tx
+          .update(categories)
+          .set({
+            name: validated.value.name,
+            nameKey: validated.value.nameKey,
+            iconKey: validated.value.iconKey,
+            colorKey: validated.value.colorKey,
+            updatedAt: input.nowUtc,
+          })
+          .where(eq(categories.id, input.categoryId))
+          .returning()
+          .all()
+      )[0];
       if (row === undefined) throw new RangeError('Category update returned no row');
       return ok(mapCategoryRow(row));
     }),
   );
 }
 
-export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): DbResult<Category> {
+export async function archiveCategory(
+  db: AppDatabase,
+  input: ArchiveCategoryInput,
+): Promise<DbResult<Category>> {
   if (!isValidMonthKey(input.currentMonth)) {
     return err(validationError('input_invalid', { field: 'currentMonth' }));
   }
@@ -264,9 +283,9 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
   if (!isValidBudgetVersionId(input.newBudgetVersionId)) {
     return err(validationError('input_invalid', { field: 'newBudgetVersionId' }));
   }
-  return runWrite('categories.archive', () =>
-    db.transaction((tx) => {
-      const existingRow = tx
+  return runWrite('categories.archive', async () =>
+    db.transaction(async (tx) => {
+      const existingRow = await tx
         .select()
         .from(categories)
         .where(eq(categories.id, input.categoryId))
@@ -277,17 +296,18 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
       const existing = mapCategoryRow(existingRow);
       if (existing.isArchived) return ok(existing);
 
-      const countRow = tx.get<{ count: unknown } | undefined>(
+      const countRows = await tx.values<[unknown]>(
         sql`SELECT COUNT(*) AS "count" FROM categories WHERE kind = ${existing.kind} AND is_archived = 0`,
       );
-      if (countRow === undefined || typeof countRow.count !== 'number') {
+      const count = countRows[0]?.[0];
+      if (typeof count !== 'number') {
         throw new RangeError('Could not count active categories');
       }
-      if (countRow.count <= 1) {
+      if (count <= 1) {
         return err(validationError('last_active_category', { field: 'categoryId' }));
       }
 
-      const latest = tx
+      const latest = await tx
         .select({ amountMinor: budgetVersions.amountMinor })
         .from(budgetVersions)
         .where(
@@ -300,7 +320,7 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
         .limit(1)
         .get();
       const currentBudget = latest?.amountMinor ?? null;
-      const future = tx
+      const future = await tx
         .select({ id: budgetVersions.id })
         .from(budgetVersions)
         .where(
@@ -313,21 +333,24 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
         .get();
       const hasFuture = future !== undefined;
 
-      const updatedRow = tx
-        .update(categories)
-        .set({
-          isArchived: true,
-          archivedAt: input.nowUtc,
-          updatedAt: input.nowUtc,
-        })
-        .where(eq(categories.id, input.categoryId))
-        .returning()
-        .all()[0];
+      const updatedRow = (
+        await tx
+          .update(categories)
+          .set({
+            isArchived: true,
+            archivedAt: input.nowUtc,
+            updatedAt: input.nowUtc,
+          })
+          .where(eq(categories.id, input.categoryId))
+          .returning()
+          .all()
+      )[0];
       if (updatedRow === undefined) throw new RangeError('Category archive returned no row');
 
       if (currentBudget !== null || hasFuture) {
         if (hasFuture) {
-          tx.delete(budgetVersions)
+          await tx
+            .delete(budgetVersions)
             .where(
               and(
                 eq(budgetVersions.targetKey, input.categoryId),
@@ -336,7 +359,7 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
             )
             .run();
         }
-        const existingCurrent = tx
+        const existingCurrent = await tx
           .select()
           .from(budgetVersions)
           .where(
@@ -347,12 +370,14 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
           )
           .get();
         if (existingCurrent !== undefined) {
-          tx.update(budgetVersions)
+          await tx
+            .update(budgetVersions)
             .set({ amountMinor: null, updatedAt: input.nowUtc })
             .where(eq(budgetVersions.id, existingCurrent.id))
             .run();
         } else {
-          tx.insert(budgetVersions)
+          await tx
+            .insert(budgetVersions)
             .values({
               id: input.newBudgetVersionId,
               targetKey: input.categoryId,
@@ -372,13 +397,16 @@ export function archiveCategory(db: AppDatabase, input: ArchiveCategoryInput): D
   );
 }
 
-export function restoreCategory(db: AppDatabase, input: RestoreCategoryInput): DbResult<Category> {
+export async function restoreCategory(
+  db: AppDatabase,
+  input: RestoreCategoryInput,
+): Promise<DbResult<Category>> {
   if (!isValidUtcTimestamp(input.nowUtc)) {
     return err(validationError('input_invalid', { field: 'nowUtc' }));
   }
-  return runWrite('categories.restore', () =>
-    db.transaction((tx) => {
-      const existingRow = tx
+  return runWrite('categories.restore', async () =>
+    db.transaction(async (tx) => {
+      const existingRow = await tx
         .select()
         .from(categories)
         .where(eq(categories.id, input.categoryId))
@@ -389,7 +417,7 @@ export function restoreCategory(db: AppDatabase, input: RestoreCategoryInput): D
       const existing = mapCategoryRow(existingRow);
       if (!existing.isArchived) return ok(existing);
 
-      const conflict = tx
+      const conflict = await tx
         .select({ id: categories.id })
         .from(categories)
         .where(
@@ -405,27 +433,32 @@ export function restoreCategory(db: AppDatabase, input: RestoreCategoryInput): D
         return err(validationError('name_in_use', { field: 'name' }));
       }
 
-      const row = tx
-        .update(categories)
-        .set({ isArchived: false, archivedAt: null, updatedAt: input.nowUtc })
-        .where(eq(categories.id, input.categoryId))
-        .returning()
-        .all()[0];
+      const row = (
+        await tx
+          .update(categories)
+          .set({ isArchived: false, archivedAt: null, updatedAt: input.nowUtc })
+          .where(eq(categories.id, input.categoryId))
+          .returning()
+          .all()
+      )[0];
       if (row === undefined) throw new RangeError('Category restore returned no row');
       return ok(mapCategoryRow(row));
     }),
   );
 }
 
-function countCategoryReferences(db: AppDatabase, categoryId: string): CategoryReferenceCounts {
-  const entriesRow = db.get<{ count: unknown } | undefined>(
+async function countCategoryReferences(
+  db: AppDatabaseExecutor,
+  categoryId: string,
+): Promise<CategoryReferenceCounts> {
+  const entriesRows = await db.values<[unknown]>(
     sql`SELECT COUNT(*) AS "count" FROM entries WHERE category_id = ${categoryId}`,
   );
-  const budgetRow = db.get<{ count: unknown } | undefined>(
+  const budgetRows = await db.values<[unknown]>(
     sql`SELECT COUNT(*) AS "count" FROM budget_versions WHERE category_id = ${categoryId}`,
   );
-  const entries = entriesRow?.count;
-  const budgets = budgetRow?.count;
+  const entries = entriesRows[0]?.[0];
+  const budgets = budgetRows[0]?.[0];
   if (
     typeof entries !== 'number' ||
     !Number.isInteger(entries) ||
@@ -437,34 +470,42 @@ function countCategoryReferences(db: AppDatabase, categoryId: string): CategoryR
   return { entries, budgetVersions: budgets };
 }
 
-export function getCategoryReferenceCounts(
+export async function getCategoryReferenceCounts(
   db: AppDatabase,
   categoryId: string,
-): DbResult<CategoryReferenceCounts> {
-  return runQuery('categories.referenceCounts', () => ok(countCategoryReferences(db, categoryId)));
+): Promise<DbResult<CategoryReferenceCounts>> {
+  return runQuery('categories.referenceCounts', async () =>
+    ok(await countCategoryReferences(db, categoryId)),
+  );
 }
 
-export function hasCategoryReferences(db: AppDatabase, categoryId: string): DbResult<boolean> {
-  return runQuery('categories.hasReferences', () => {
-    const counts = countCategoryReferences(db, categoryId);
+export async function hasCategoryReferences(
+  db: AppDatabase,
+  categoryId: string,
+): Promise<DbResult<boolean>> {
+  return runQuery('categories.hasReferences', async () => {
+    const counts = await countCategoryReferences(db, categoryId);
     return ok(counts.entries > 0 || counts.budgetVersions > 0);
   });
 }
 
-export function canDeleteCategory(db: AppDatabase, categoryId: string): DbResult<boolean> {
-  return runQuery('categories.canDelete', () => {
-    const counts = countCategoryReferences(db, categoryId);
+export async function canDeleteCategory(
+  db: AppDatabase,
+  categoryId: string,
+): Promise<DbResult<boolean>> {
+  return runQuery('categories.canDelete', async () => {
+    const counts = await countCategoryReferences(db, categoryId);
     return ok(counts.entries === 0 && counts.budgetVersions === 0);
   });
 }
 
-export function deleteCategory(
+export async function deleteCategory(
   db: AppDatabase,
   input: DeleteCategoryInput,
-): DbResult<{ readonly deletedId: string }> {
-  return runWrite('categories.delete', () =>
-    db.transaction((tx) => {
-      const existing = tx
+): Promise<DbResult<{ readonly deletedId: string }>> {
+  return runWrite('categories.delete', async () =>
+    db.transaction(async (tx) => {
+      const existing = await tx
         .select({ id: categories.id })
         .from(categories)
         .where(eq(categories.id, input.categoryId))
@@ -472,11 +513,11 @@ export function deleteCategory(
       if (existing === undefined) {
         return err(validationError('category_not_found', { field: 'categoryId' }));
       }
-      const counts = countCategoryReferences(tx, input.categoryId);
+      const counts = await countCategoryReferences(tx, input.categoryId);
       if (counts.entries > 0 || counts.budgetVersions > 0) {
         return err(validationError('category_in_use', { field: 'categoryId' }));
       }
-      tx.delete(categories).where(eq(categories.id, input.categoryId)).run();
+      await tx.delete(categories).where(eq(categories.id, input.categoryId)).run();
       return ok({ deletedId: input.categoryId });
     }),
   );

@@ -47,35 +47,45 @@ describe('runtime migration bundle sync', () => {
     try {
       const journal = readJournal();
       const connection = testDb.connection;
-      connection.exec('PRAGMA foreign_keys = ON');
+      await connection.exec('PRAGMA foreign_keys = ON');
       for (const entry of journal.entries) {
         const sql = fs.readFileSync(path.join(DRIZZLE_DIR, `${entry.tag}.sql`), 'utf8');
         const statements = splitMigrationStatements(sql);
         expect(statements.length).toBeGreaterThan(0);
-        connection.exec('BEGIN');
+        await connection.exec('BEGIN');
         for (const statement of statements) {
-          connection.exec(statement);
+          await connection.exec(statement);
         }
-        connection.exec('COMMIT');
+        await connection.exec('COMMIT');
       }
       expect(queryValues(testDb.raw, 'PRAGMA user_version')[0]?.[0]).toBe(1);
-      expect(connection.query('SELECT COUNT(*) AS count FROM categories')[0]?.count).toBe(19);
-      expect(connection.query('SELECT COUNT(*) AS count FROM app_settings')[0]?.count).toBe(1);
-      expect(connection.query('SELECT COUNT(*) AS count FROM entries')[0]?.count).toBe(0);
-      expect(connection.query('SELECT COUNT(*) AS count FROM budget_versions')[0]?.count).toBe(0);
+      expect((await connection.query('SELECT COUNT(*) AS count FROM categories'))[0]?.count).toBe(
+        19,
+      );
+      expect((await connection.query('SELECT COUNT(*) AS count FROM app_settings'))[0]?.count).toBe(
+        1,
+      );
+      expect((await connection.query('SELECT COUNT(*) AS count FROM entries'))[0]?.count).toBe(0);
+      expect(
+        (await connection.query('SELECT COUNT(*) AS count FROM budget_versions'))[0]?.count,
+      ).toBe(0);
 
       const firstSql = fs.readFileSync(
         path.join(DRIZZLE_DIR, `${journal.entries[0]?.tag ?? ''}.sql`),
         'utf8',
       );
-      expect(() => {
-        for (const statement of splitMigrationStatements(firstSql)) {
-          connection.exec(statement);
-        }
-      }).toThrow(/already exists/);
+      await expect(
+        (async () => {
+          for (const statement of splitMigrationStatements(firstSql)) {
+            await connection.exec(statement);
+          }
+        })(),
+      ).rejects.toThrow(/already exists/);
       expect(queryValues(testDb.raw, 'PRAGMA user_version')[0]?.[0]).toBe(1);
-      expect(connection.query('SELECT COUNT(*) AS count FROM categories')[0]?.count).toBe(19);
-      const quickCheck = testDb.connection.query('PRAGMA quick_check');
+      expect((await connection.query('SELECT COUNT(*) AS count FROM categories'))[0]?.count).toBe(
+        19,
+      );
+      const quickCheck = await testDb.connection.query('PRAGMA quick_check');
       expect(quickCheck[0]?.quick_check).toBe('ok');
     } finally {
       testDb.close();

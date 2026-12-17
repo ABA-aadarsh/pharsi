@@ -22,7 +22,7 @@ import {
   type EntryKind,
   type EntryTotals,
 } from '@/domain/entries';
-import type { AppDatabase } from '@/db/database';
+import type { AppDatabase, AppDatabaseExecutor } from '@/db/database';
 import { runQuery, runWrite, type DbResult } from '@/db/errors';
 import { mapCategoryRow, mapEntryRow, requireTotalMinorUnits } from '@/db/repositories/mappers';
 import { budgetVersions, categories, entries } from '@/db/schema';
@@ -87,17 +87,18 @@ function requireNumber(value: unknown, label: string): number {
   return value;
 }
 
-function queryTotals(db: AppDatabase, condition: SQL): EntryTotals {
-  const row = db.get<{ spent: unknown; received: unknown } | undefined>(
+async function queryTotals(db: AppDatabaseExecutor, condition: SQL): Promise<EntryTotals> {
+  const rows = await db.values<[unknown, unknown]>(
     sql`SELECT
       COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount_minor ELSE 0 END), 0) AS "spent",
       COALESCE(SUM(CASE WHEN kind = 'income' THEN amount_minor ELSE 0 END), 0) AS "received"
     FROM entries WHERE ${condition}`,
   );
+  const row = rows[0];
   if (row === undefined) throw new RangeError('Could not compute entry totals');
   return {
-    spent: requireTotalMinorUnits(requireNumber(row.spent, 'spent total')),
-    received: requireTotalMinorUnits(requireNumber(row.received, 'received total')),
+    spent: requireTotalMinorUnits(requireNumber(row[0], 'spent total')),
+    received: requireTotalMinorUnits(requireNumber(row[1], 'received total')),
   };
 }
 
@@ -105,20 +106,23 @@ function monthRange(monthKey: MonthKey): { start: LocalDate; end: LocalDate } {
   return { start: monthStartDate(monthKey), end: monthEndDate(monthKey) };
 }
 
-export function getEntryById(db: AppDatabase, id: string): DbResult<Entry | null> {
-  return runQuery('entries.getById', () => {
-    const row = db.select().from(entries).where(eq(entries.id, id)).get();
+export async function getEntryById(db: AppDatabase, id: string): Promise<DbResult<Entry | null>> {
+  return runQuery('entries.getById', async () => {
+    const row = await db.select().from(entries).where(eq(entries.id, id)).get();
     return ok(row === undefined ? null : mapEntryRow(row));
   });
 }
 
-export function createEntry(db: AppDatabase, input: CreateEntryInput): DbResult<Entry> {
+export async function createEntry(
+  db: AppDatabase,
+  input: CreateEntryInput,
+): Promise<DbResult<Entry>> {
   if (!isValidLocalDate(input.today)) {
     return err(validationError('date_invalid', { field: 'today' }));
   }
-  return runWrite('entries.create', () =>
-    db.transaction((tx) => {
-      const categoriesList = tx.select().from(categories).all().map(mapCategoryRow);
+  return runWrite('entries.create', async () =>
+    db.transaction(async (tx) => {
+      const categoriesList = (await tx.select().from(categories).all()).map(mapCategoryRow);
       const created = createEntryRecord({
         id: input.id,
         input: {
@@ -133,41 +137,43 @@ export function createEntry(db: AppDatabase, input: CreateEntryInput): DbResult<
       });
       if (!created.ok) return created;
       const entry = created.value;
-      const row = tx
-        .insert(entries)
-        .values({
-          id: entry.id,
-          kind: entry.kind,
-          amountMinor: entry.amountMinor,
-          categoryId: entry.categoryId,
-          note: entry.note,
-          occurredOn: entry.occurredOn,
-          createdAt: entry.createdAt,
-          updatedAt: entry.updatedAt,
-        })
-        .returning()
-        .all()[0];
+      const row = (
+        await tx
+          .insert(entries)
+          .values({
+            id: entry.id,
+            kind: entry.kind,
+            amountMinor: entry.amountMinor,
+            categoryId: entry.categoryId,
+            note: entry.note,
+            occurredOn: entry.occurredOn,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+          })
+          .returning()
+          .all()
+      )[0];
       if (row === undefined) throw new RangeError('Entry insert returned no row');
       return ok(mapEntryRow(row));
     }),
   );
 }
 
-export function updateEntry(
+export async function updateEntry(
   db: AppDatabase,
   input: UpdateEntryInput,
-): DbResult<UpdateEntryOutcome> {
+): Promise<DbResult<UpdateEntryOutcome>> {
   if (!isValidLocalDate(input.today)) {
     return err(validationError('date_invalid', { field: 'today' }));
   }
-  return runWrite('entries.update', () =>
-    db.transaction((tx): DbResult<UpdateEntryOutcome> => {
-      const existingRow = tx.select().from(entries).where(eq(entries.id, input.id)).get();
+  return runWrite('entries.update', async () =>
+    db.transaction(async (tx): Promise<DbResult<UpdateEntryOutcome>> => {
+      const existingRow = await tx.select().from(entries).where(eq(entries.id, input.id)).get();
       if (existingRow === undefined) {
         return err(validationError('input_invalid', { field: 'id' }));
       }
       const existing = mapEntryRow(existingRow);
-      const categoriesList = tx.select().from(categories).all().map(mapCategoryRow);
+      const categoriesList = (await tx.select().from(categories).all()).map(mapCategoryRow);
       const updated = updateEntryRecord({
         existing,
         input: {
@@ -185,42 +191,51 @@ export function updateEntry(
         return ok({ entry: existing, changed: false });
       }
       const entry = updated.value.entry;
-      const row = tx
-        .update(entries)
-        .set({
-          kind: entry.kind,
-          amountMinor: entry.amountMinor,
-          categoryId: entry.categoryId,
-          note: entry.note,
-          occurredOn: entry.occurredOn,
-          updatedAt: entry.updatedAt,
-        })
-        .where(eq(entries.id, input.id))
-        .returning()
-        .all()[0];
+      const row = (
+        await tx
+          .update(entries)
+          .set({
+            kind: entry.kind,
+            amountMinor: entry.amountMinor,
+            categoryId: entry.categoryId,
+            note: entry.note,
+            occurredOn: entry.occurredOn,
+            updatedAt: entry.updatedAt,
+          })
+          .where(eq(entries.id, input.id))
+          .returning()
+          .all()
+      )[0];
       if (row === undefined) throw new RangeError('Entry update returned no row');
       return ok({ entry: mapEntryRow(row), changed: true });
     }),
   );
 }
 
-export function deleteEntry(db: AppDatabase, id: string): DbResult<{ readonly deleted: boolean }> {
-  return runWrite('entries.delete', () => {
-    const rows = db.delete(entries).where(eq(entries.id, id)).returning({ id: entries.id }).all();
+export async function deleteEntry(
+  db: AppDatabase,
+  id: string,
+): Promise<DbResult<{ readonly deleted: boolean }>> {
+  return runWrite('entries.delete', async () => {
+    const rows = await db
+      .delete(entries)
+      .where(eq(entries.id, id))
+      .returning({ id: entries.id })
+      .all();
     return ok({ deleted: rows.length > 0 });
   });
 }
 
-export function listEntriesForDate(
+export async function listEntriesForDate(
   db: AppDatabase,
   input: { readonly occurredOn: string },
-): DbResult<Entry[]> {
+): Promise<DbResult<Entry[]>> {
   const occurredOn = parseLocalDateInput(input.occurredOn);
   if (occurredOn === null) {
     return err(validationError('date_invalid', { field: 'occurredOn' }));
   }
-  return runQuery('entries.listForDate', () => {
-    const rows = db
+  return runQuery('entries.listForDate', async () => {
+    const rows = await db
       .select()
       .from(entries)
       .where(eq(entries.occurredOn, occurredOn))
@@ -230,41 +245,41 @@ export function listEntriesForDate(
   });
 }
 
-export function getDayTotals(
+export async function getDayTotals(
   db: AppDatabase,
   input: { readonly occurredOn: string },
-): DbResult<EntryTotals> {
+): Promise<DbResult<EntryTotals>> {
   const occurredOn = parseLocalDateInput(input.occurredOn);
   if (occurredOn === null) {
     return err(validationError('date_invalid', { field: 'occurredOn' }));
   }
-  return runQuery('entries.dayTotals', () =>
-    ok(queryTotals(db, eq(entries.occurredOn, occurredOn))),
+  return runQuery('entries.dayTotals', async () =>
+    ok(await queryTotals(db, eq(entries.occurredOn, occurredOn))),
   );
 }
 
-export function getMonthSummary(
+export async function getMonthSummary(
   db: AppDatabase,
   input: { readonly monthKey: MonthKey },
-): DbResult<EntryTotals> {
+): Promise<DbResult<EntryTotals>> {
   const monthKey = parseMonthInput(input.monthKey);
   if (monthKey === null) {
     return err(validationError('input_invalid', { field: 'monthKey' }));
   }
-  return runQuery('entries.monthSummary', () => {
+  return runQuery('entries.monthSummary', async () => {
     const range = monthRange(monthKey);
     const conditions: SQL[] = [
       gte(entries.occurredOn, range.start),
       lte(entries.occurredOn, range.end),
     ];
-    return ok(queryTotals(db, and(...conditions) as SQL));
+    return ok(await queryTotals(db, and(...conditions) as SQL));
   });
 }
 
-export function listEntriesForMonth(
+export async function listEntriesForMonth(
   db: AppDatabase,
   input: ListEntriesForMonthInput,
-): DbResult<Entry[]> {
+): Promise<DbResult<Entry[]>> {
   const monthKey = parseMonthInput(input.monthKey);
   if (monthKey === null) {
     return err(validationError('input_invalid', { field: 'monthKey' }));
@@ -272,7 +287,7 @@ export function listEntriesForMonth(
   if (input.kind !== undefined && !isKind(input.kind)) {
     return err(validationError('kind_invalid', { field: 'kind' }));
   }
-  return runQuery('entries.listForMonth', () => {
+  return runQuery('entries.listForMonth', async () => {
     const range = monthRange(monthKey);
     const conditions: SQL[] = [
       gte(entries.occurredOn, range.start),
@@ -280,7 +295,7 @@ export function listEntriesForMonth(
     ];
     if (input.kind !== undefined) conditions.push(eq(entries.kind, input.kind));
     if (input.categoryId !== undefined) conditions.push(eq(entries.categoryId, input.categoryId));
-    const rows = db
+    const rows = await db
       .select()
       .from(entries)
       .where(and(...conditions))
@@ -290,10 +305,10 @@ export function listEntriesForMonth(
   });
 }
 
-export function listEntriesInRange(
+export async function listEntriesInRange(
   db: AppDatabase,
   input: ListEntriesInRangeInput,
-): DbResult<Entry[]> {
+): Promise<DbResult<Entry[]>> {
   const fromDate = parseLocalDateInput(input.fromDate);
   const toDate = parseLocalDateInput(input.toDate);
   if (fromDate === null) return err(validationError('date_invalid', { field: 'fromDate' }));
@@ -302,11 +317,11 @@ export function listEntriesInRange(
     return err(validationError('kind_invalid', { field: 'kind' }));
   }
   if (compareLocalDates(fromDate, toDate) > 0) return ok([]);
-  return runQuery('entries.listInRange', () => {
+  return runQuery('entries.listInRange', async () => {
     const conditions: SQL[] = [gte(entries.occurredOn, fromDate), lte(entries.occurredOn, toDate)];
     if (input.kind !== undefined) conditions.push(eq(entries.kind, input.kind));
     if (input.categoryId !== undefined) conditions.push(eq(entries.categoryId, input.categoryId));
-    const rows = db
+    const rows = await db
       .select()
       .from(entries)
       .where(and(...conditions))
@@ -317,20 +332,21 @@ export function listEntriesInRange(
 }
 
 /** True when at least one entry or budget version exists (restore preview). */
-export function hasUserData(db: AppDatabase): DbResult<boolean> {
-  return runQuery('backup.hasUserData', () => {
-    const entry = db.select({ id: entries.id }).from(entries).limit(1).get();
+export async function hasUserData(db: AppDatabase): Promise<DbResult<boolean>> {
+  return runQuery('backup.hasUserData', async () => {
+    const entry = await db.select({ id: entries.id }).from(entries).limit(1).get();
     if (entry !== undefined) return ok(true);
-    const version = db.select({ id: budgetVersions.id }).from(budgetVersions).limit(1).get();
+    const version = await db.select({ id: budgetVersions.id }).from(budgetVersions).limit(1).get();
     return ok(version !== undefined);
   });
 }
 
-export function getEntryDateRange(db: AppDatabase): DbResult<EntryDateRange> {
-  return runQuery('entries.dateRange', () => {
-    const row = db.get<{ minDate: unknown; maxDate: unknown } | undefined>(
+export async function getEntryDateRange(db: AppDatabase): Promise<DbResult<EntryDateRange>> {
+  return runQuery('entries.dateRange', async () => {
+    const rows = await db.values<[unknown, unknown]>(
       sql`SELECT MIN(occurred_on) AS "minDate", MAX(occurred_on) AS "maxDate" FROM entries`,
     );
+    const row = rows[0];
     if (row === undefined) throw new RangeError('Could not read entry date range');
     const readDate = (value: unknown, label: string): LocalDate | null => {
       if (value === null || value === undefined) return null;
@@ -340,8 +356,8 @@ export function getEntryDateRange(db: AppDatabase): DbResult<EntryDateRange> {
       return parsed;
     };
     return ok({
-      min: readDate(row.minDate, 'min date'),
-      max: readDate(row.maxDate, 'max date'),
+      min: readDate(row[0], 'min date'),
+      max: readDate(row[1], 'max date'),
     });
   });
 }

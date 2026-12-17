@@ -44,8 +44,8 @@ function requireDbFailure(error: unknown): DbFailure {
 }
 
 describe('backup-read-repo', () => {
-  it('returns a deterministic snapshot of settings, categories, entries, and budgets', () => {
-    expectOk(
+  it('returns a deterministic snapshot of settings, categories, entries, and budgets', async () => {
+    await expectOk(
       completeOnboarding(testDb.db, {
         themeMode: 'dark',
         reminderEnabled: false,
@@ -55,7 +55,7 @@ describe('backup-read-repo', () => {
         nowUtc: FIXED_NOW,
       }),
     );
-    expectOk(
+    await expectOk(
       createEntry(testDb.db, {
         id: uuid(101),
         kind: 'expense',
@@ -67,7 +67,7 @@ describe('backup-read-repo', () => {
         nowUtc: ENTRY_CLOCK_3,
       }),
     );
-    expectOk(
+    await expectOk(
       createEntry(testDb.db, {
         id: uuid(102),
         kind: 'expense',
@@ -79,7 +79,7 @@ describe('backup-read-repo', () => {
         nowUtc: ENTRY_CLOCK_2,
       }),
     );
-    expectOk(
+    await expectOk(
       createEntry(testDb.db, {
         id: uuid(103),
         kind: 'income',
@@ -91,7 +91,7 @@ describe('backup-read-repo', () => {
         nowUtc: ENTRY_CLOCK,
       }),
     );
-    expectOk(
+    await expectOk(
       setBudget(testDb.db, {
         target: OVERALL_TARGET,
         amountMinor: 1000,
@@ -100,7 +100,7 @@ describe('backup-read-repo', () => {
         newVersionId: uuid(201),
       }),
     );
-    expectOk(
+    await expectOk(
       setBudget(testDb.db, {
         target: OVERALL_TARGET,
         amountMinor: 2000,
@@ -109,7 +109,7 @@ describe('backup-read-repo', () => {
         newVersionId: uuid(202),
       }),
     );
-    expectOk(
+    await expectOk(
       setBudget(testDb.db, {
         target: categoryTarget(PRESET_TRANSPORT),
         amountMinor: 3000,
@@ -118,7 +118,7 @@ describe('backup-read-repo', () => {
         newVersionId: uuid(203),
       }),
     );
-    expectOk(
+    await expectOk(
       setBudget(testDb.db, {
         target: categoryTarget(PRESET_FOOD),
         amountMinor: 4000,
@@ -128,7 +128,7 @@ describe('backup-read-repo', () => {
       }),
     );
 
-    const snapshot = expectOk(readBackupSnapshot(testDb.db));
+    const snapshot = await expectOk(readBackupSnapshot(testDb.db));
     expect(snapshot.settings).toEqual({
       themeMode: 'dark',
       reminderEnabled: false,
@@ -161,9 +161,9 @@ describe('backup-read-repo', () => {
     ]);
   });
 
-  it('reads the snapshot inside one transaction', () => {
+  it('reads the snapshot inside one transaction', async () => {
     testDb.log.clear();
-    expectOk(readBackupSnapshot(testDb.db));
+    await expectOk(readBackupSnapshot(testDb.db));
     const queries = testDb.log.queries;
     expect(queries[0]?.toLowerCase()).toBe('begin');
     expect(queries[queries.length - 1]?.toLowerCase()).toBe('commit');
@@ -171,9 +171,9 @@ describe('backup-read-repo', () => {
     expect(selectCount).toBe(4);
   });
 
-  it('reports user data presence for entries or budget versions only', () => {
-    expect(expectOk(hasUserData(testDb.db))).toBe(false);
-    expectOk(
+  it('reports user data presence for entries or budget versions only', async () => {
+    expect(await expectOk(hasUserData(testDb.db))).toBe(false);
+    await expectOk(
       createEntry(testDb.db, {
         id: uuid(110),
         kind: 'expense',
@@ -185,45 +185,43 @@ describe('backup-read-repo', () => {
         nowUtc: ENTRY_CLOCK,
       }),
     );
-    expect(expectOk(hasUserData(testDb.db))).toBe(true);
+    expect(await expectOk(hasUserData(testDb.db))).toBe(true);
 
-    const fresh = createTestDatabase();
-    return fresh.then((other) => {
-      try {
-        expect(expectOk(hasUserData(other.db))).toBe(false);
-        expectOk(
-          setBudget(other.db, {
-            target: OVERALL_TARGET,
-            amountMinor: 100,
-            currentMonth: CURRENT_MONTH,
-            nowUtc: FIXED_NOW,
-            newVersionId: uuid(111),
-          }),
-        );
-        expect(expectOk(hasUserData(other.db))).toBe(true);
-      } finally {
-        other.close();
-      }
-    });
+    const fresh = await createTestDatabase();
+    try {
+      expect(await expectOk(hasUserData(fresh.db))).toBe(false);
+      await expectOk(
+        setBudget(fresh.db, {
+          target: OVERALL_TARGET,
+          amountMinor: 100,
+          currentMonth: CURRENT_MONTH,
+          nowUtc: FIXED_NOW,
+          newVersionId: uuid(111),
+        }),
+      );
+      expect(await expectOk(hasUserData(fresh.db))).toBe(true);
+    } finally {
+      fresh.close();
+    }
   });
 
   it('maps missing or invalid settings and schema failures to typed query failures', async () => {
-    testDb.connection.exec('DELETE FROM app_settings');
-    const missing = requireDbFailure(expectErr(readBackupSnapshot(testDb.db)));
+    await testDb.connection.exec('DELETE FROM app_settings');
+    const missing = requireDbFailure(await expectErr(readBackupSnapshot(testDb.db)));
     expect(missing.code).toBe(IncidentCode.DB_QUERY_FAILED);
     expect(missing.context.reason).toBe('invalid_settings');
 
     const fresh = await createTestDatabase();
     try {
-      fresh.connection.exec('PRAGMA ignore_check_constraints = ON');
-      fresh.connection.exec("UPDATE app_settings SET theme_mode = 'bad' WHERE id = 1");
-      fresh.connection.exec('PRAGMA ignore_check_constraints = OFF');
-      const invalid = requireDbFailure(expectErr(readBackupSnapshot(fresh.db)));
+      await fresh.connection.exec('PRAGMA ignore_check_constraints = ON');
+      await fresh.connection.exec("UPDATE app_settings SET theme_mode = 'bad' WHERE id = 1");
+      await fresh.connection.exec('PRAGMA ignore_check_constraints = OFF');
+      const invalid = requireDbFailure(await expectErr(readBackupSnapshot(fresh.db)));
       expect(invalid.code).toBe(IncidentCode.DB_QUERY_FAILED);
       expect(invalid.context.reason).toBe('invalid_settings');
 
-      fresh.connection.exec('DROP TABLE entries');
-      const dropped = requireDbFailure(expectErr(hasUserData(fresh.db)));
+      await fresh.connection.exec('DROP TABLE entries');
+      const dropped = requireDbFailure(await expectErr(hasUserData(fresh.db)));
       expect(dropped.code).toBe(IncidentCode.DB_QUERY_FAILED);
       expect(dropped.context.sqliteMessage).toContain('no such table');
     } finally {

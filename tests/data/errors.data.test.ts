@@ -108,13 +108,37 @@ describe('db errors and SQLite mapping', () => {
     });
   });
 
-  it('wraps query/write throws and preserves validation results', () => {
-    const validation = validationError('input_invalid', { field: 'x' });
-    expect(runQuery('q', () => ok(7))).toEqual({ ok: true, value: 7 });
-    expect(runQuery('q', () => err(validation))).toEqual({ ok: false, error: validation });
-    expect(runWrite('w', () => err(validation))).toEqual({ ok: false, error: validation });
+  it('unwraps Drizzle-style wrapped causes before classifying SQLite metadata', () => {
+    const sqliteError = Object.assign(new Error('database disk image is malformed'), { code: 11 });
+    const wrapped = Object.assign(new Error('Failed query: PRAGMA quick_check\nparams: '), {
+      cause: sqliteError,
+    });
+    expect(extractSqliteErrorDetails(wrapped)).toEqual({
+      reason: 'disk',
+      sqliteCode: 11,
+      sqliteMessage: 'database disk image is malformed',
+    });
+    const cycle = Object.assign(new Error('plain'), {});
+    cycle.cause = cycle;
+    expect(extractSqliteErrorDetails(cycle)).toEqual({
+      reason: 'unknown',
+      sqliteMessage: 'plain',
+    });
+  });
 
-    const queryResult = runQuery('read.op', () => {
+  it('wraps query/write throws and rejections and preserves validation results', async () => {
+    const validation = validationError('input_invalid', { field: 'x' });
+    expect(await runQuery('q', () => ok(7))).toEqual({ ok: true, value: 7 });
+    expect(await runQuery('q', () => err(validation))).toEqual({
+      ok: false,
+      error: validation,
+    });
+    expect(await runWrite('w', () => err(validation))).toEqual({
+      ok: false,
+      error: validation,
+    });
+
+    const queryResult = await runQuery('read.op', () => {
       throw new Error('no such table: entries');
     });
     expect(queryResult.ok).toBe(false);
@@ -126,7 +150,7 @@ describe('db errors and SQLite mapping', () => {
       expect(queryResult.error.context.sqliteMessage).toBe('no such table: entries');
     }
 
-    const writeResult = runWrite('write.op', () => {
+    const writeResult = await runWrite('write.op', () => {
       throw new Error('UNIQUE constraint failed: categories.id');
     });
     expect(writeResult.ok).toBe(false);
@@ -134,6 +158,27 @@ describe('db errors and SQLite mapping', () => {
       expect(writeResult.error.code).toBe(IncidentCode.DB_WRITE_FAILED);
       expect(writeResult.error.context.phase).toBe('write');
       expect(writeResult.error.context.reason).toBe('constraint');
+    }
+
+    const rejectedRead = await runQuery('read.reject', () =>
+      Promise.reject(new Error('no such table: categories')),
+    );
+    expect(rejectedRead.ok).toBe(false);
+    if (!rejectedRead.ok && isDbFailure(rejectedRead.error)) {
+      expect(rejectedRead.error.code).toBe(IncidentCode.DB_QUERY_FAILED);
+      expect(rejectedRead.error.context.reason).toBe('schema');
+      expect(rejectedRead.error.context.sqliteMessage).toBe('no such table: categories');
+    }
+
+    const rejectedWrite = await runWrite('write.reject', () =>
+      Promise.reject(new Error('FOREIGN KEY constraint failed')),
+    );
+    expect(rejectedWrite.ok).toBe(false);
+    if (!rejectedWrite.ok && isDbFailure(rejectedWrite.error)) {
+      expect(rejectedWrite.error.code).toBe(IncidentCode.DB_WRITE_FAILED);
+      expect(rejectedWrite.error.context.phase).toBe('write');
+      expect(rejectedWrite.error.context.reason).toBe('constraint');
+      expect(rejectedWrite.error.context.sqliteMessage).toBe('FOREIGN KEY constraint failed');
     }
   });
 

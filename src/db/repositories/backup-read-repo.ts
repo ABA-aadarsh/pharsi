@@ -38,10 +38,10 @@ export interface BackupSnapshot {
  * consistent snapshot. Categories, entries, and budget versions use the
  * deterministic export ordering from backup spec §1.4.
  */
-export function readBackupSnapshot(db: AppDatabase): DbResult<BackupSnapshot> {
-  return runQuery('backup.readSnapshot', () =>
-    db.transaction((tx) => {
-      const settingsRow = tx
+export async function readBackupSnapshot(db: AppDatabase): Promise<DbResult<BackupSnapshot>> {
+  return runQuery('backup.readSnapshot', async () =>
+    db.transaction(async (tx) => {
+      const settingsRow = await tx
         .select()
         .from(appSettings)
         .where(sql`id = 1`)
@@ -67,25 +67,27 @@ export function readBackupSnapshot(db: AppDatabase): DbResult<BackupSnapshot> {
       }
       const settings = parsedSettings.value;
 
-      const categoryRows = tx
-        .select()
-        .from(categories)
-        .orderBy(
-          sql`CASE WHEN kind = 'expense' THEN 0 ELSE 1 END`,
-          asc(categories.sortOrder),
-          asc(categories.id),
-        )
-        .all()
-        .map(mapCategoryRow);
+      const categoryRows = (
+        await tx
+          .select()
+          .from(categories)
+          .orderBy(
+            sql`CASE WHEN kind = 'expense' THEN 0 ELSE 1 END`,
+            asc(categories.sortOrder),
+            asc(categories.id),
+          )
+          .all()
+      ).map(mapCategoryRow);
 
-      const entryRows = tx
-        .select()
-        .from(entries)
-        .orderBy(asc(entries.occurredOn), asc(entries.createdAt), asc(entries.id))
-        .all()
-        .map(mapEntryRow);
+      const entryRows = (
+        await tx
+          .select()
+          .from(entries)
+          .orderBy(asc(entries.occurredOn), asc(entries.createdAt), asc(entries.id))
+          .all()
+      ).map(mapEntryRow);
 
-      const versionRows = tx.select().from(budgetVersions).all().map(mapBudgetVersionRow);
+      const versionRows = (await tx.select().from(budgetVersions).all()).map(mapBudgetVersionRow);
       const orderedVersions = [...sortBudgetVersionsForExport(versionRows)];
 
       return ok({
