@@ -1,0 +1,139 @@
+/**
+ * Application bootstrap and service container wiring (architecture spec §4;
+ * FR-096).
+ *
+ * Production bootstrap is independent of Expo modules: it consumes injected
+ * opener, clock, ID generator, logger, and notification scheduler contracts,
+ * opens `pharsi.db` through the shared async pipeline (PRAGMAs, migrations,
+ * version/integrity/settings validation), maps fatal startup failures to typed
+ * AppFailures logged once through runOperation, and returns a ready service
+ * container. No global mutable singleton exists; app root owns one container.
+ */
+import {
+  createAppDatabase,
+  openAppDatabase,
+  type AppDatabase,
+  type PreparedAppDatabase,
+} from '@/db/database';
+import type { OperationLogger } from '@/core/operations';
+import { IncidentCode, type AppFailure } from '@/domain/errors';
+import { err, ok, type Result } from '@/domain/result';
+import type { Clock, IdGenerator, NotificationScheduler, SqliteOpener } from '@/platform/contracts';
+import { createBudgetService, type BudgetService } from '@/services/budget-service';
+import { createCategoryService, type CategoryService } from '@/services/category-service';
+import { createEntryService, type EntryService } from '@/services/entry-service';
+import { createReminderService, type ReminderService } from '@/services/reminder-service';
+import {
+  createServiceRunner,
+  mapDbFailure,
+  mapPlatformFailure,
+  writeOperationOptions,
+} from '@/services/results';
+import { createSettingsService, type SettingsService } from '@/services/settings-service';
+
+export interface ServiceContainerDeps {
+  readonly db: AppDatabase;
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+  readonly logger: OperationLogger;
+  readonly notifications: NotificationScheduler;
+}
+
+export interface ServiceContainer {
+  readonly database: AppDatabase;
+  readonly settings: SettingsService;
+  readonly entries: EntryService;
+  readonly categories: CategoryService;
+  readonly budgets: BudgetService;
+  readonly reminders: ReminderService;
+}
+
+/** Build all application services for one database handle and environment. */
+export function createServiceContainer(deps: ServiceContainerDeps): ServiceContainer {
+  const baseDeps = {
+    db: deps.db,
+    clock: deps.clock,
+    ids: deps.ids,
+    logger: deps.logger,
+  };
+  return {
+    database: deps.db,
+    settings: createSettingsService(baseDeps),
+    entries: createEntryService(baseDeps),
+    categories: createCategoryService(baseDeps),
+    budgets: createBudgetService(baseDeps),
+    reminders: createReminderService({ ...baseDeps, notifications: deps.notifications }),
+  };
+}
+
+/** Alias kept for callers that prefer the shorter factory name. */
+export function createServices(deps: ServiceContainerDeps): ServiceContainer {
+  return createServiceContainer(deps);
+}
+
+export interface AppBootstrapDependencies {
+  readonly opener: SqliteOpener;
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+  readonly logger: OperationLogger;
+  readonly notifications: NotificationScheduler;
+}
+
+export interface BootstrappedApp extends ServiceContainer {
+  readonly prepared: PreparedAppDatabase;
+}
+
+export type BootstrapOutcome = Result<BootstrappedApp, AppFailure>;
+
+export interface AppBootstrapper {
+  bootstrap(): Promise<BootstrapOutcome>;
+  /** Re-open the live database and rebuild the service container; never deletes data. */
+  tryAgain(): Promise<BootstrapOutcome>;
+}
+
+export function createAppBootstrapper(dependencies: AppBootstrapDependencies): AppBootstrapper {
+  const runner = createServiceRunner(dependencies);
+
+  const attempt = (): Promise<BootstrapOutcome> =>
+    runner.runFailureOnly(
+      writeOperationOptions('app.startup', { source: 'startup' }, { phase: 'open' }),
+      async (traceStep) => {
+        await traceStep('start');
+        const openedResult = await dependencies.opener.openLive();
+        if (!openedResult.ok) {
+          return err(
+            mapPlatformFailure(openedResult.error, IncidentCode.DB_OPEN_FAILED, {
+              phase: 'open',
+            }),
+          );
+        }
+        const opened = openedResult.value;
+        const preparedResult = await openAppDatabase(opened.connection, {
+          journalMode: opened.journalMode,
+        });
+        if (!preparedResult.ok) {
+          // Best-effort close so Recovery/restore can operate on the file; the
+          // primary startup failure is always returned and logged once.
+          await dependencies.opener.close(opened);
+          return err(mapDbFailure(preparedResult.error));
+        }
+        const prepared = preparedResult.value;
+        const database = createAppDatabase(prepared.connection);
+        const container = createServiceContainer({
+          db: database,
+          clock: dependencies.clock,
+          ids: dependencies.ids,
+          logger: dependencies.logger,
+          notifications: dependencies.notifications,
+        });
+        return ok({ ...container, prepared });
+      },
+    );
+
+  return { bootstrap: attempt, tryAgain: attempt };
+}
+
+/** One-shot bootstrap used by app root; call again (or use a bootstrapper) to retry. */
+export function bootstrapApp(dependencies: AppBootstrapDependencies): Promise<BootstrapOutcome> {
+  return createAppBootstrapper(dependencies).bootstrap();
+}
