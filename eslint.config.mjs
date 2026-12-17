@@ -420,7 +420,7 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': noRestrictedImports([
         {
-          group: ['*', '*/**', '@*/**', '!@/domain', '!@/domain/**'],
+          group: ['*', '*/**', '@*/**', '!@', '!@/domain', '!@/domain/**'],
           message:
             'src/domain may only import from src/domain; it must stay pure TypeScript without npm packages.',
         },
