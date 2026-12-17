@@ -432,7 +432,7 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': noRestrictedImports([
         {
-          group: ['*', '*/**', '@*/**', '!@/domain', '!@/domain/**', '!@/copy', '!@/copy/**'],
+          group: ['*', '*/**', '@*/**', '!@', '!@/domain', '!@/domain/**', '!@/copy', '!@/copy/**'],
           message:
             'src/copy may only import from src/domain and src/copy; it must not import npm packages.',
         },
