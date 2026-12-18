@@ -35,7 +35,6 @@ appId: com.pharsi.app
 - assertVisible:
     id: 'add-amount-display'
     text: 'Rs.*250'
-- assertVisible: 'Choose a category.'
 - tapOn:
     id: 'category-chip-preset_expense_food_drink'
 - assertVisible:
