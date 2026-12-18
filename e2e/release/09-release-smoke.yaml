@@ -1,0 +1,88 @@
+appId: com.pharsi.app
+---
+# Release smoke flow (testing spec §5.2 flow 09). Runs only against the signed
+# release APK in the release workflow with -e APP_VERSION and
+# -e APP_VERSION_CODE matching the tagged app.json metadata.
+- launchApp:
+    clearState: true
+- runFlow: ../flows/subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- assertVisible: 'Add expense'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-5'
+- assertVisible:
+    id: 'add-amount-display'
+    text: 'Rs.*125'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- scrollUntilVisible:
+    element:
+      id: 'entry-note-input'
+    direction: DOWN
+- tapOn:
+    id: 'entry-note-input'
+- inputText: 'release smoke'
+- hideKeyboard
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Food & Drink'
+- assertVisible: 'Spent today'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*125'
+- assertVisible: '−.*Rs.*125'
+- stopApp
+- launchApp
+- assertVisible:
+    id: 'today-screen'
+- assertNotVisible: 'Money, kept simple.'
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*125'
+- assertVisible: '−.*Rs.*125'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-about-version'
+    direction: DOWN
+- assertVisible:
+    id: 'settings-about-version'
+    text: 'Version ${APP_VERSION} \(${APP_VERSION_CODE}\)'
+- scrollUntilVisible:
+    element:
+      id: 'settings-diagnostics-row'
+    direction: UP
+- tapOn:
+    id: 'settings-diagnostics-row'
+- assertVisible:
+    id: 'diagnostics-screen'
+- extendedWaitUntil:
+    visible: 'No incidents recorded.'
+    timeout: 10000
+- tapOn:
+    id: 'diagnostics-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'tab-today'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*125'
+- assertVisible: '−.*Rs.*125'

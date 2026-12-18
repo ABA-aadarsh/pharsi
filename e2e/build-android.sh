@@ -27,8 +27,9 @@ if [ -f android/gradlew ]; then
   chmod +x android/gradlew
 fi
 # Build only the emulator ABI for the throwaway E2E test APK. This keeps CI
-# native compilation bounded; the signed release build keeps all ABIs.
-(cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64)
+# native compilation bounded; the signed release build keeps the phone ABIs
+# (arm64-v8a and x86_64).
+(cd android && ./gradlew assembleRelease --no-daemon --parallel -PreactNativeArchitectures=x86_64)
 node scripts/verify-android-manifest.mjs
 
 APK_SOURCE="android/app/build/outputs/apk/release/app-release.apk"

@@ -9,6 +9,10 @@ appId: com.pharsi.app
     id: 'tab-settings'
 - assertVisible:
     id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-categories-row'
+    direction: DOWN
 - tapOn:
     id: 'settings-categories-row'
 - assertVisible:
@@ -105,6 +109,10 @@ appId: com.pharsi.app
     id: 'tab-settings'
 - assertVisible:
     id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-categories-row'
+    direction: DOWN
 - tapOn:
     id: 'settings-categories-row'
 - assertVisible:
@@ -194,6 +202,10 @@ appId: com.pharsi.app
     id: 'tab-settings'
 - assertVisible:
     id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-categories-row'
+    direction: DOWN
 - tapOn:
     id: 'settings-categories-row'
 - assertVisible:
@@ -250,6 +262,10 @@ appId: com.pharsi.app
     id: 'tab-settings'
 - assertVisible:
     id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-categories-row'
+    direction: DOWN
 - tapOn:
     id: 'settings-categories-row'
 - assertVisible:
@@ -293,6 +309,10 @@ appId: com.pharsi.app
       text: 'This category has never been used and can be deleted permanently.'
     direction: DOWN
 - assertVisible: 'This category has never been used and can be deleted permanently.'
+- scrollUntilVisible:
+    element:
+      id: 'category-delete-button'
+    direction: DOWN
 - tapOn:
     id: 'category-delete-button'
 - assertVisible: 'Delete Temp permanently?'

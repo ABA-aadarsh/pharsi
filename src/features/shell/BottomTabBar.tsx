@@ -163,13 +163,12 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 64,
+    minHeight: 64,
     overflow: 'visible',
   },
   tab: {
     flex: 1,
     minHeight: layout.minTouchTarget,
-    height: 64,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -180,7 +179,7 @@ const styles = StyleSheet.create({
   },
   addSlot: {
     flex: 1,
-    height: 64,
+    minHeight: 64,
     alignItems: 'center',
     overflow: 'visible',
   },

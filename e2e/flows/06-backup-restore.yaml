@@ -17,6 +17,10 @@ appId: com.pharsi.app
     id: 'keypad-key-0'
 - tapOn:
     id: 'category-chip-preset_expense_food_drink'
+- scrollUntilVisible:
+    element:
+      id: 'entry-note-input'
+    direction: DOWN
 - tapOn:
     id: 'entry-note-input'
 - inputText: 'first'
@@ -50,9 +54,13 @@ appId: com.pharsi.app
     timeout: 10000
 - runFlow:
     when:
-      visible: 'Downloads'
+      visible: 'Show roots'
     commands:
-      - tapOn: 'Downloads'
+      - tapOn: 'Show roots'
+- extendedWaitUntil:
+    visible: 'Downloads'
+    timeout: 10000
+- tapOn: 'Downloads'
 - tapOn: 'Save'
 - extendedWaitUntil:
     visible: 'Backup saved.'
@@ -97,16 +105,20 @@ appId: com.pharsi.app
     id: 'settings-backup-row'
 - assertVisible:
     id: 'backup-screen'
+- scrollUntilVisible:
+    element:
+      id: 'restore-choose-file-button'
+    direction: DOWN
 - tapOn:
     id: 'restore-choose-file-button'
 - extendedWaitUntil:
+    visible: 'Show roots'
+    timeout: 15000
+- tapOn: 'Show roots'
+- extendedWaitUntil:
     visible: 'Downloads'
-    timeout: 10000
-- runFlow:
-    when:
-      visible: 'Downloads'
-    commands:
-      - tapOn: 'Downloads'
+    timeout: 15000
+- tapOn: 'Downloads'
 - extendedWaitUntil:
     visible: 'pharsi-backup-.*\.json'
     timeout: 15000
@@ -166,13 +178,13 @@ appId: com.pharsi.app
 - tapOn:
     id: 'onboarding-restore-button'
 - extendedWaitUntil:
+    visible: 'Show roots'
+    timeout: 15000
+- tapOn: 'Show roots'
+- extendedWaitUntil:
     visible: 'Downloads'
-    timeout: 10000
-- runFlow:
-    when:
-      visible: 'Downloads'
-    commands:
-      - tapOn: 'Downloads'
+    timeout: 15000
+- tapOn: 'Downloads'
 - extendedWaitUntil:
     visible: 'pharsi-backup-.*\.json'
     timeout: 15000

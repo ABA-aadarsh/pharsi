@@ -52,6 +52,8 @@ describe('BottomTabBar', () => {
       selected: false,
     });
     expect(screen.getByTestId('centered-add-button').props.accessibilityRole).toBe('button');
+    expect(styleOf(screen.getByTestId('tab-today')).height).toBeUndefined();
+    expect(styleOf(screen.getByTestId('tab-today')).minHeight).toBe(48);
   });
 
   it('selects tabs and opens Add without changing the selected tab', async () => {

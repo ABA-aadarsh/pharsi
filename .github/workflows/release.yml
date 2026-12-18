@@ -207,7 +207,7 @@ jobs:
           VERSION="$(node -p "require('./app.json').expo.version")"
           npx expo prebuild --platform android --clean
           chmod +x android/gradlew
-          (cd android && ./gradlew assembleRelease --no-daemon)
+          (cd android && ./gradlew assembleRelease --no-daemon --parallel -PreactNativeArchitectures=arm64-v8a,x86_64)
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/pharsi-${VERSION}.apk"
 
@@ -367,7 +367,7 @@ jobs:
             maestro --version
             export APP_VERSION="$VERSION"
             export APP_VERSION_CODE="$VERSION_CODE"
-            maestro test e2e/release/09-release-smoke.yaml
+            maestro test -e APP_VERSION="$APP_VERSION" -e APP_VERSION_CODE="$APP_VERSION_CODE" e2e/release/09-release-smoke.yaml
 
   publish-release:
     name: publish-release

@@ -17,6 +17,7 @@
     "test:watch": "jest --selectProjects unit data --watch",
     "test:e2e": "bash e2e/run-android.sh",
     "test:e2e:build": "bash e2e/build-android.sh",
+    "perf:sanity": "node scripts/perf-sanity.mjs",
     "guard:specs": "node scripts/check-specs-untracked.mjs",
     "release:prepare": "node scripts/release-meta.mjs prepare",
     "release:check": "node scripts/release-meta.mjs check",

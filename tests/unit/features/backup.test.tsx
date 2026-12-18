@@ -731,4 +731,42 @@ describe('BackupScreen', () => {
     expect(screen.getByText(/Code REMINDER_SCHEDULE_FAILED/)).toBeTruthy();
     oldQueryClient.clear();
   });
+
+  it('surfaces an unexpected backup status refresh rejection through the global notice', async () => {
+    const failure = makeFailure(IncidentCode.DB_QUERY_FAILED);
+    const getSettings = jest.fn().mockResolvedValue(err(failure));
+    const harness = createFakeRuntime({
+      overrides: { settings: { getSettings } },
+    });
+    let captured: BootstrapContextValue | null = null;
+    await renderWithProviders(
+      <>
+        <BackupScreen />
+        <ContextProbe
+          capture={(value) => {
+            captured = value;
+          }}
+        />
+      </>,
+      { harness },
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('error-state')).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(captured).not.toBeNull();
+    });
+    const context = captured as unknown as BootstrapContextValue;
+    const invalidateSpy = jest
+      .spyOn(context.queryClient, 'invalidateQueries')
+      .mockRejectedValueOnce(new Error('refresh failed'));
+    await fireEvent.press(screen.getByTestId('error-notice-retry'));
+    await waitFor(() => {
+      expect(screen.getByTestId('global-error-notice')).toBeTruthy();
+    });
+    expect(invalidateSpy).toHaveBeenCalled();
+    expect(screen.getByText(en.incident.unknownTitle)).toBeTruthy();
+    expect(screen.getByText(en.incident.unknownBody)).toBeTruthy();
+    invalidateSpy.mockRestore();
+  });
 });

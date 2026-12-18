@@ -175,7 +175,9 @@ describe('AppLifecycle', () => {
       .mockImplementation(() => ({ remove: jest.fn() }));
     let tick: (() => void) | null = null;
     let intervalMs = 0;
+    const fakeIntervalHandle = 1 as unknown as ReturnType<typeof setInterval>;
     const realSetInterval = globalThis.setInterval.bind(globalThis);
+    const realClearInterval = globalThis.clearInterval.bind(globalThis);
     const setIntervalSpy = jest
       .spyOn(globalThis, 'setInterval')
       .mockImplementation((handler: (...args: unknown[]) => void, timeout?: number) => {
@@ -186,11 +188,14 @@ describe('AppLifecycle', () => {
         tick = () => {
           handler();
         };
-        return 1 as unknown as ReturnType<typeof setInterval>;
+        return fakeIntervalHandle;
       });
     const clearIntervalSpy = jest
       .spyOn(globalThis, 'clearInterval')
-      .mockImplementation(() => undefined);
+      .mockImplementation((handle) => {
+        if ((handle as unknown) === (fakeIntervalHandle as unknown)) return;
+        realClearInterval(handle);
+      });
     const base = createFakeRuntime();
     const harness = withReconcile(base, () => Promise.resolve(ok({ kind: 'off' })));
     let captured: BootstrapContextValue | null = null;

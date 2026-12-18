@@ -135,6 +135,7 @@ describe('SegmentedControl', () => {
     const income = screen.getByTestId('segment-income');
     expect(expense.props.accessibilityState).toMatchObject({ selected: true });
     expect(income.props.accessibilityState).toMatchObject({ selected: false });
+    expect(expense.props.hitSlop).toBe(2);
     expect(screen.getByLabelText(en.add.kindExpenseA11y)).toBeTruthy();
     await fireEvent.press(income);
     expect(onChange).toHaveBeenCalledWith('income');

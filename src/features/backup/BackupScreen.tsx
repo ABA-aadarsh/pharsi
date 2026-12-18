@@ -201,7 +201,9 @@ export function BackupScreen() {
             <ErrorState
               view={incidentViewFromUnknown(statusQuery.error)}
               onRetry={() => {
-                fireAndForget(refreshBackupStatus(), () => undefined);
+                fireAndForget(refreshBackupStatus(), (error: unknown) => {
+                  showGlobalNotice(incidentViewFromUnknown(error));
+                });
               }}
               onDetails={() => {
                 openIncident(incidentViewFromUnknown(statusQuery.error));

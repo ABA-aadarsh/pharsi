@@ -724,4 +724,42 @@ describe('reminder service (data, fake scheduler)', () => {
       correlationId: failure.correlationId,
     });
   });
+
+  it('logs an unexpected rejection in a warm response handler once instead of swallowing it', async () => {
+    const navigate = (): void => undefined;
+    const callbackError = new Error('subscriber callback failed');
+    const onHandled = jest.fn(() => {
+      throw callbackError;
+    });
+    const subscribed = await env.services.reminders.subscribeToNotificationResponses(navigate, {
+      source: 'notification',
+      onHandled,
+    });
+    if (!subscribed.ok) throw new Error('expected subscription');
+    env.scheduler.emitResponse(TAP_EVENT);
+    let logs = await env.logger.readLogs();
+    const hasFailureTrace = (): boolean =>
+      logs.traces.some(
+        (trace) =>
+          trace.operation === 'reminder.response' &&
+          trace.event === 'operation' &&
+          trace.outcome === 'failed',
+      );
+    for (
+      let attempt = 0;
+      attempt < 20 && (logs.incidents.length === 0 || !hasFailureTrace());
+      attempt += 1
+    ) {
+      await Promise.resolve();
+      logs = await env.logger.readLogs();
+    }
+    expect(onHandled).toHaveBeenCalledTimes(1);
+    expect(logs.incidents).toHaveLength(1);
+    expect(logs.incidents[0]).toMatchObject({
+      code: IncidentCode.UNEXPECTED_ERROR,
+      operation: 'reminder.response',
+    });
+    expect(hasFailureTrace()).toBe(true);
+    subscribed.value.remove();
+  });
 });

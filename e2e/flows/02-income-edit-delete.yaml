@@ -41,6 +41,10 @@ appId: com.pharsi.app
     id: 'keypad-key-0'
 - tapOn:
     id: 'category-chip-preset_income_salary'
+- scrollUntilVisible:
+    element:
+      id: 'entry-note-input'
+    direction: DOWN
 - tapOn:
     id: 'entry-note-input'
 - inputText: 'Bonus'
@@ -77,6 +81,10 @@ appId: com.pharsi.app
 - assertVisible:
     id: 'add-amount-display'
     text: 'Rs.*2,500'
+- scrollUntilVisible:
+    element:
+      id: 'entry-note-input'
+    direction: DOWN
 - tapOn:
     id: 'entry-note-input'
 - eraseText: 5

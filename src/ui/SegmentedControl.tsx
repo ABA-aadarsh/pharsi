@@ -48,6 +48,7 @@ export function SegmentedControl({
             accessibilityRole="tab"
             accessibilityLabel={option.accessibilityLabel ?? option.label}
             accessibilityState={{ selected }}
+            hitSlop={2}
             style={[
               styles.option,
               selected

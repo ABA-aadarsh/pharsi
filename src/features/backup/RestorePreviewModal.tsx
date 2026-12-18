@@ -4,7 +4,16 @@
  * and callbacks from `useRestoreFlow` so Settings, Onboarding, and Recovery
  * share the exact same summary, warning, backup-first, and destructive confirm.
  */
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, type ComponentRef } from 'react';
+import {
+  AccessibilityInfo,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { en } from '@/copy/en';
@@ -70,6 +79,17 @@ export function RestorePreviewModal({
   const preview = prepared.preview;
   const showBackupFirst = prepared.hasCurrentDataToBackUp && onBackupFirst !== undefined;
   const exportedLabel = localDateTimeLabel(new Date(preview.exportedAt), timeZone);
+  const titleRef = useRef<ComponentRef<typeof Text>>(null);
+
+  useEffect(() => {
+    const node = titleRef.current;
+    if (node === null) return;
+    try {
+      AccessibilityInfo.sendAccessibilityEvent(node, 'focus');
+    } catch (_error) {
+      return;
+    }
+  }, []);
 
   return (
     <Modal
@@ -118,6 +138,7 @@ export function RestorePreviewModal({
               </View>
             </Pressable>
             <Text
+              ref={titleRef}
               accessibilityRole="header"
               style={[type.h2, styles.title, { color: colors.textPrimary }]}
             >

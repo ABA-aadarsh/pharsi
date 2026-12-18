@@ -6,6 +6,7 @@
  * Permission denial is a state, never an incident; technical failures map to
  * the reminder incident codes and are logged once by runOperation.
  */
+import { fireAndForget } from '@/core/event-action';
 import { mappedFailure } from '@/core/operations';
 import {
   REMINDER_CHECK_IN_URL,
@@ -364,12 +365,44 @@ export function createReminderService(deps: ReminderServiceDeps): ReminderServic
         source: options?.source ?? 'notification',
       }),
       () => {
+        const source = options?.source ?? 'notification';
+        // Route an unexpected rejection through the service boundary so it is
+        // logged once as an incident instead of being silently swallowed.
+        const logUnexpectedRejection = (
+          error: unknown,
+        ): Promise<ServiceResult<ReminderResponseOutcome>> =>
+          runner.run<ReminderResponseOutcome>(
+            writeOperationOptions('reminder.response', {
+              source,
+              trigger: 'notification_tap',
+            }),
+            () => {
+              throw error;
+            },
+          );
+
+        const handleEvent = async (event: ReminderResponseEvent): Promise<void> => {
+          let result: ServiceResult<ReminderResponseOutcome>;
+          try {
+            result = await handleNotificationResponse(event, navigate);
+          } catch (error: unknown) {
+            result = await logUnexpectedRejection(error);
+          }
+          if (options?.onHandled === undefined) return;
+          try {
+            options.onHandled(result);
+          } catch (error: unknown) {
+            // The subscriber callback threw; log it once without invoking the
+            // failing callback again.
+            await logUnexpectedRejection(error);
+          }
+        };
+
         const subscriptionResult = scheduler.subscribeToResponses((event) => {
-          const finish = async (): Promise<void> => {
-            const result = await handleNotificationResponse(event, navigate);
-            options?.onHandled?.(result);
-          };
-          finish().catch(() => undefined);
+          fireAndForget(handleEvent(event), () => {
+            // The runner boundary itself failed (for example ID generation),
+            // so no safe logging or notice path remains.
+          });
         });
         if (!subscriptionResult.ok) {
           return err(

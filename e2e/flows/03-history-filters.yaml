@@ -96,6 +96,10 @@ appId: com.pharsi.app
     text: 'Rs.*1,000'
 - tapOn:
     id: 'history-filter-type-expenses'
+- swipe:
+    from:
+      id: 'history-category-filters'
+    direction: LEFT
 - tapOn:
     id: 'history-filter-category-preset_income_salary'
 - assertVisible: 'Nothing matches these filters.'
@@ -106,6 +110,10 @@ appId: com.pharsi.app
 - assertVisible: '−.*Rs.*100'
 - assertVisible: '−.*Rs.*50'
 - assertVisible: '\+.*Rs.*1,000'
+- swipe:
+    from:
+      id: 'history-category-filters'
+    direction: RIGHT
 - tapOn:
     id: 'history-filter-category-all'
 - assertVisible: '−.*Rs.*100'
