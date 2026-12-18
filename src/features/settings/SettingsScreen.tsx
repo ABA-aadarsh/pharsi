@@ -1,13 +1,15 @@
 /**
- * Settings route placeholder for P5: About section only, with no dead rows.
- * P9 adds Reminders/Appearance/Categories and P10/P11 add Data rows.
+ * Settings route placeholder for P5: Categories row and About section only,
+ * with no dead rows. P9 adds Reminders/Appearance and P10/P11 add Data rows.
  */
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { ChevronRight, Tags } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { en } from '@/copy/en';
 import { formatVersionLabel } from '@/copy/format';
 import { useTheme, useTypography } from '@/design/theme';
-import { layout, spacing } from '@/design/tokens';
+import { layout, radii, spacing } from '@/design/tokens';
 import { useBootstrap } from '@/providers/bootstrap-context';
 import { Card } from '@/ui/Card';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -17,6 +19,7 @@ export function SettingsScreen() {
   const theme = useTheme();
   const type = useTypography();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { appInfo } = useBootstrap();
   const colors = theme.colors;
   return (
@@ -26,8 +29,47 @@ export function SettingsScreen() {
           styles.content,
           { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.xxxl },
         ]}
+        showsVerticalScrollIndicator={false}
       >
         <ScreenHeader title={en.settings.title} />
+
+        <View style={styles.section}>
+          <Card compact style={styles.rowCard}>
+            <Pressable
+              testID="settings-categories-row"
+              onPress={() => {
+                router.push('/settings/categories');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={en.settings.section.categories}
+              accessibilityHint={en.settings.categories.subtitle}
+              style={({ pressed }) => [
+                styles.row,
+                pressed ? { backgroundColor: colors.surfaceMuted } : null,
+              ]}
+            >
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.rowIcon, { backgroundColor: colors.primaryContainer }]}
+              >
+                <Tags size={20} strokeWidth={2} color={colors.onPrimaryContainer} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  {en.settings.section.categories}
+                </Text>
+                <Text style={[type.bodySmall, { color: colors.textSecondary }]}>
+                  {en.settings.categories.subtitle}
+                </Text>
+              </View>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ChevronRight size={20} strokeWidth={2} color={colors.textTertiary} />
+              </View>
+            </Pressable>
+          </Card>
+        </View>
+
         <View style={styles.section}>
           <SectionLabel label={en.settings.section.about} />
           <Card style={styles.aboutCard}>
@@ -62,6 +104,30 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: spacing.sm,
+  },
+  rowCard: {
+    padding: 0,
+  },
+  row: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radii.card,
+  },
+  rowIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.badge,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowText: {
+    flex: 1,
+    minWidth: 0,
+    gap: spacing.xxs,
   },
   aboutCard: {
     gap: spacing.xs,

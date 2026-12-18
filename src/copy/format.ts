@@ -3,6 +3,7 @@
  * amount placeholder filling, and accessible row labels (copy deck §1-§12).
  */
 import { en, formatCopy } from '@/copy/en';
+import type { CategoryKind, IconKey } from '@/domain/categories';
 import { ageLabel, clockTimeLabel, isBackupStale } from '@/domain/dates';
 
 /** `1 record` / `{count} records`. */
@@ -14,6 +15,31 @@ export function formatRecordCount(count: number): string {
 /** `Archived ({count})`. */
 export function formatArchivedLabel(count: number): string {
   return formatCopy(en.categories.archivedLabel, { count: String(count) });
+}
+
+/** `Archive {name}?` confirmation title. */
+export function categoryArchiveTitle(name: string): string {
+  return formatCopy(en.categories.archive.title, { name });
+}
+
+/** `Delete {name} permanently?` confirmation title. */
+export function categoryDeleteTitle(name: string): string {
+  return formatCopy(en.categories.delete.title, { name });
+}
+
+/** `Keep at least one active {kind} category.` */
+export function categoryLastActiveHelper(kind: CategoryKind): string {
+  return formatCopy(en.categories.editor.lastActiveHelper, { kind });
+}
+
+/** `Restore {name}` accessible label for archived rows. */
+export function categoryRestoreA11yLabel(name: string): string {
+  return formatCopy(en.categories.editor.restoreA11y, { name });
+}
+
+/** Human-readable accessibility label for a category icon key. */
+export function categoryIconLabel(iconKey: IconKey): string {
+  return en.categories.iconLabels[iconKey];
 }
 
 /** Backup age phrase: `today`, `yesterday`, or `{n} days ago`. */

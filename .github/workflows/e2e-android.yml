@@ -69,8 +69,10 @@ jobs:
       - name: Free disk space before emulator
         run: |
           set -euo pipefail
-          rm -rf android/build android/app/build android/.cxx android/app/.cxx
-          rm -rf "$HOME/.gradle"
+          rm -rf android "$HOME/.gradle"
+          rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk"
+          rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmake"
+          rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/sources"
           df -h
 
       - name: Enable KVM

@@ -1,0 +1,306 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'settings-categories-row'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Categories'
+- assertVisible:
+    id: 'categories-tab-expense'
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: 'categories-add-button'
+    direction: DOWN
+- tapOn:
+    id: 'categories-add-button'
+- assertVisible:
+    id: 'category-edit-screen'
+- assertVisible: 'New category'
+- tapOn:
+    id: 'category-name-input'
+- inputText: 'Cafe'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'category-icon-coffee'
+    direction: DOWN
+- tapOn:
+    id: 'category-icon-coffee'
+- assertVisible:
+    id: 'category-icon-coffee'
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: 'category-colour-brown'
+    direction: DOWN
+- tapOn:
+    id: 'category-colour-brown'
+- assertVisible:
+    id: 'category-colour-brown'
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: 'category-save-button'
+    direction: DOWN
+- tapOn:
+    id: 'category-save-button'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Category added.'
+- scrollUntilVisible:
+    element:
+      text: 'Cafe'
+    direction: DOWN
+- assertVisible: 'Cafe'
+- extendedWaitUntil:
+    notVisible: 'Category added.'
+    timeout: 5000
+- tapOn:
+    id: 'categories-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'tab-today'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- scrollUntilVisible:
+    element:
+      text: 'Cafe'
+    direction: DOWN
+- assertVisible: 'Cafe'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-0'
+- assertVisible:
+    id: 'add-amount-display'
+    text: 'Rs.*120'
+- tapOn: 'Cafe'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Cafe'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*120'
+- assertVisible: '−.*Rs.*120'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'settings-categories-row'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible:
+    id: 'categories-tab-expense'
+    selected: true
+- scrollUntilVisible:
+    element:
+      text: 'Cafe'
+    direction: DOWN
+- tapOn: 'Cafe'
+- assertVisible:
+    id: 'category-edit-screen'
+- assertVisible: 'Edit category'
+- tapOn:
+    id: 'category-name-input'
+- eraseText: 4
+- inputText: 'Cafe & Snacks'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'category-save-button'
+    direction: DOWN
+- tapOn:
+    id: 'category-save-button'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Category updated.'
+- scrollUntilVisible:
+    element:
+      text: 'Cafe & Snacks'
+    direction: DOWN
+- assertVisible: 'Cafe & Snacks'
+- extendedWaitUntil:
+    notVisible: 'Category updated.'
+    timeout: 5000
+- tapOn: 'Cafe & Snacks'
+- assertVisible:
+    id: 'category-edit-screen'
+- assertVisible: 'Edit category'
+- scrollUntilVisible:
+    element:
+      id: 'category-archive-button'
+    direction: DOWN
+- tapOn:
+    id: 'category-archive-button'
+- assertVisible: 'Archive Cafe & Snacks?'
+- assertVisible: 'Past records keep this category. New records cannot choose it, and any budget for it stops from this month onward.'
+- tapOn:
+    text: '^Archive$'
+    below: 'Past records keep this category.*'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Category archived.'
+- scrollUntilVisible:
+    element:
+      id: 'categories-archived-label'
+    direction: DOWN
+- assertVisible:
+    id: 'categories-archived-label'
+- assertVisible: 'Archived.*'
+- scrollUntilVisible:
+    element:
+      text: 'Restore'
+    direction: DOWN
+- assertVisible: 'Cafe & Snacks'
+- assertVisible: 'Restore'
+- tapOn:
+    id: 'categories-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'tab-today'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- assertNotVisible: 'Cafe & Snacks'
+- tapOn:
+    id: 'add-close-button'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'settings-categories-row'
+- assertVisible:
+    id: 'categories-screen'
+- scrollUntilVisible:
+    element:
+      id: 'categories-archived-label'
+    direction: DOWN
+- assertVisible:
+    id: 'categories-archived-label'
+- scrollUntilVisible:
+    element:
+      text: 'Restore'
+    direction: DOWN
+- tapOn: 'Restore'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Category restored.'
+- scrollUntilVisible:
+    element:
+      text: 'Cafe & Snacks'
+    direction: DOWN
+- assertVisible: 'Cafe & Snacks'
+- assertNotVisible:
+    id: 'categories-archived-label'
+- tapOn:
+    id: 'categories-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'tab-today'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- assertVisible: 'Cafe & Snacks'
+- tapOn:
+    id: 'add-close-button'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'tab-history'
+- assertVisible:
+    id: 'history-screen'
+- scrollUntilVisible:
+    element:
+      text: 'Cafe & Snacks'
+    direction: DOWN
+- assertVisible: 'Cafe & Snacks'
+- assertVisible: '−.*Rs.*120'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'settings-categories-row'
+- assertVisible:
+    id: 'categories-screen'
+- scrollUntilVisible:
+    element:
+      id: 'categories-add-button'
+    direction: DOWN
+- tapOn:
+    id: 'categories-add-button'
+- assertVisible:
+    id: 'category-edit-screen'
+- assertVisible: 'New category'
+- tapOn:
+    id: 'category-name-input'
+- inputText: 'Temp'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'category-save-button'
+    direction: DOWN
+- tapOn:
+    id: 'category-save-button'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Category added.'
+- scrollUntilVisible:
+    element:
+      text: 'Temp'
+    direction: DOWN
+- assertVisible: 'Temp'
+- extendedWaitUntil:
+    notVisible: 'Category added.'
+    timeout: 5000
+- tapOn: 'Temp'
+- assertVisible:
+    id: 'category-edit-screen'
+- assertVisible: 'Edit category'
+- scrollUntilVisible:
+    element:
+      text: 'This category has never been used and can be deleted permanently.'
+    direction: DOWN
+- assertVisible: 'This category has never been used and can be deleted permanently.'
+- tapOn:
+    id: 'category-delete-button'
+- assertVisible: 'Delete Temp permanently?'
+- assertVisible: 'This cannot be undone.'
+- tapOn:
+    text: '^Delete$'
+    below: 'This cannot be undone.'
+- assertVisible:
+    id: 'categories-screen'
+- assertVisible: 'Category deleted.'
+- assertNotVisible: 'Temp'
