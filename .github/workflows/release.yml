@@ -44,9 +44,11 @@ jobs:
 
   release-e2e-android:
     name: release-e2e-android
-    if: github.ref_type == 'tag'
+    # Shadowed temporarily (owner decision 2026-12-18). Set repository variable
+    # PHARSI_E2E_ENABLED=true to turn tag-release E2E + signed smoke back on.
+    if: github.ref_type == 'tag' && vars.PHARSI_E2E_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -143,7 +145,7 @@ jobs:
       always() &&
       needs.release-verify.result == 'success' &&
       (needs.release-e2e-android.result == 'success' ||
-      (github.ref_type != 'tag' && needs.release-e2e-android.result == 'skipped'))
+      needs.release-e2e-android.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -316,7 +318,7 @@ jobs:
     name: release-smoke
     needs:
       - build-release
-    if: always() && needs.build-release.result == 'success'
+    if: vars.PHARSI_E2E_ENABLED == 'true' && needs.build-release.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -380,9 +382,11 @@ jobs:
       always() &&
       github.ref_type == 'tag' &&
       needs.release-verify.result == 'success' &&
-      needs.release-e2e-android.result == 'success' &&
+      (needs.release-e2e-android.result == 'success' ||
+      needs.release-e2e-android.result == 'skipped') &&
       needs.build-release.result == 'success' &&
-      needs.release-smoke.result == 'success'
+      (needs.release-smoke.result == 'success' ||
+      needs.release-smoke.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

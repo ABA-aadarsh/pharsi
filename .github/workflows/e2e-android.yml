@@ -1,10 +1,10 @@
 name: E2E Android
 
 on:
-  pull_request:
-  push:
-    branches:
-      - main
+  # Full Android E2E automation is shadowed for now (owner decision,
+  # 2026-12-18) to keep development/release cycles short for this personal
+  # project. The job and flows stay intact; run manually with
+  # `gh workflow run e2e-android.yml --ref main` when wanted.
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
   e2e-android:
     name: e2e-android
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:

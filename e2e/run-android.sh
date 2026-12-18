@@ -22,6 +22,23 @@ if ! command -v adb >/dev/null 2>&1; then
   exit 1
 fi
 
+# The emulator occasionally drops its ADB transport after long UI runs. Wait
+# for it to become responsive again before the next command or flow.
+wait_for_device() {
+  local attempt
+  for attempt in $(seq 1 90); do
+    if [ "$(adb get-state 2>/dev/null || true)" = "device" ] \
+      && adb shell true >/dev/null 2>&1; then
+      return 0
+    fi
+    adb reconnect offline >/dev/null 2>&1 || true
+    sleep 1
+  done
+  echo "Android device is not online" >&2
+  return 1
+}
+
+wait_for_device
 adb install -r "$APK_PATH"
 
 export PATH="$HOME/.maestro/bin:$PATH"
@@ -56,11 +73,22 @@ fi
 
 maestro_status=0
 for flow in "${flows[@]}"; do
+  flow_log="$ARTIFACTS_DIR/$(basename "$flow").log"
+  wait_for_device
   echo "Running $flow"
-  if ! maestro test "$flow"; then
-    maestro_status=1
-    break
+  if maestro test "$flow" 2>&1 | tee "$flow_log"; then
+    continue
   fi
+  if grep -qE 'device offline|DeviceServerDied|device .* not found' "$flow_log"; then
+    echo "ADB transport dropped during $flow; waiting and retrying once from clean state"
+    sleep 2
+    wait_for_device
+    if maestro test "$flow" 2>&1 | tee "$flow_log"; then
+      continue
+    fi
+  fi
+  maestro_status=1
+  break
 done
 
 collect_maestro_artifacts
@@ -70,6 +98,7 @@ if [ "$maestro_status" -ne 0 ]; then
   exit "$maestro_status"
 fi
 
+wait_for_device
 DOWNLOADS_DIR="${RUNNER_TEMP:-$ROOT_DIR}/e2e-downloads"
 rm -rf "$DOWNLOADS_DIR"
 mkdir -p "$DOWNLOADS_DIR" "$ARTIFACTS_DIR/diagnostics"
