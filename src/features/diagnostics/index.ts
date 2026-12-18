@@ -1,1 +1,1 @@
-export { DiagnosticsPlaceholderScreen } from './DiagnosticsPlaceholderScreen';
+export { DiagnosticsScreen } from './DiagnosticsScreen';

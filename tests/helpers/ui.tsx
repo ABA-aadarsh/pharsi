@@ -8,6 +8,7 @@ import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { render, type RenderResult } from '@testing-library/react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 import { createLogger, type Logger, type LogStorage } from '@/core/logger';
+import type { LogIncidentRecord } from '@/domain/diagnostics';
 import { ZERO_MINOR } from '@/domain/money';
 import { err, ok } from '@/domain/result';
 import { IncidentCode, cancelled, validationError, type AppFailure } from '@/domain/errors';
@@ -27,6 +28,10 @@ import type { BudgetService } from '@/services/budget-service';
 import type { ReminderService } from '@/services/reminder-service';
 import type { BackupService } from '@/services/backup-service';
 import type { CsvService } from '@/services/csv-service';
+import {
+  buildDiagnosticsSnapshotFromLogs,
+  type DiagnosticsService,
+} from '@/services/diagnostics-service';
 import type { RestoreService } from '@/services/restore-service';
 import type { ServiceContainer } from '@/services/app-bootstrap';
 import { ThemeProvider } from '@/design/theme';
@@ -43,6 +48,9 @@ export const TEST_METRICS: Metrics = {
 /** In-memory rotating log storage for component tests using the real logger. */
 export class MemoryLogStorage implements LogStorage {
   readonly files = new Map<number, string>();
+  failAppend = false;
+  failRead = false;
+  failReadIndex: 0 | 1 | 2 | null = null;
 
   exists(file: 0 | 1 | 2): Promise<boolean> {
     return Promise.resolve(this.files.has(file));
@@ -53,11 +61,15 @@ export class MemoryLogStorage implements LogStorage {
   }
 
   append(file: 0 | 1 | 2, text: string): Promise<void> {
+    if (this.failAppend) return Promise.reject(new Error('append failed'));
     this.files.set(file, `${this.files.get(file) ?? ''}${text}`);
     return Promise.resolve();
   }
 
   read(file: 0 | 1 | 2): Promise<string | null> {
+    if (this.failRead || this.failReadIndex === file) {
+      return Promise.reject(new Error('read failed'));
+    }
     return Promise.resolve(this.files.get(file) ?? null);
   }
 
@@ -123,6 +135,7 @@ export interface FakeServiceOverrides {
   readonly backup?: Partial<BackupService>;
   readonly csv?: Partial<CsvService>;
   readonly restore?: Partial<RestoreService>;
+  readonly diagnostics?: Partial<DiagnosticsService>;
 }
 
 function backupView(settings: AppSettings, clock: FakeClock): SettingsView['backup'] {
@@ -155,6 +168,7 @@ function createFakeServices(
   clock: FakeClock,
   initialSettings: AppSettings,
   overrides: FakeServiceOverrides,
+  logger: Logger,
 ): ServiceContainer {
   let currentSettings = initialSettings;
   const settings: SettingsService = {
@@ -347,6 +361,22 @@ function createFakeServices(
     ...overrides.restore,
   };
 
+  const diagnostics: DiagnosticsService = {
+    async listIncidents() {
+      const logs = await logger.readLogs();
+      return ok(buildDiagnosticsSnapshotFromLogs(logs));
+    },
+    exportDiagnostics() {
+      return Promise.resolve(
+        ok({
+          outcome: 'saved' as const,
+          fileName: 'pharsi-diagnostics-20261217-210000.json',
+        }),
+      );
+    },
+    ...overrides.diagnostics,
+  };
+
   return {
     database: {} as unknown as AppDatabase,
     settings,
@@ -357,6 +387,7 @@ function createFakeServices(
     backup,
     csv,
     restore,
+    diagnostics,
   };
 }
 
@@ -383,6 +414,8 @@ export function createFakeRuntime(options: FakeRuntimeOptions = {}): FakeRuntime
   const ids = createFakeIdGenerator();
   const settings = createFakeSettings(options.settings);
   const storage = new MemoryLogStorage();
+  let degradedIncident: LogIncidentRecord | null = null;
+  const degradedListeners = new Set<(incident: LogIncidentRecord) => void>();
   const logger = createLogger({
     storage,
     now: () => clock.now(),
@@ -390,8 +423,12 @@ export function createFakeRuntime(options: FakeRuntimeOptions = {}): FakeRuntime
     appVersion: options.appVersion ?? '1.0.0',
     buildNumber: options.buildNumber ?? 1,
     androidApiLevel: 35,
+    onFirstDegraded: (incident) => {
+      degradedIncident = incident;
+      for (const listener of [...degradedListeners]) listener(incident);
+    },
   });
-  const services = createFakeServices(clock, settings, options.overrides ?? {});
+  const services = createFakeServices(clock, settings, options.overrides ?? {}, logger);
   const runtime: BootstrapRuntime = {
     container: services,
     logger,
@@ -400,6 +437,13 @@ export function createFakeRuntime(options: FakeRuntimeOptions = {}): FakeRuntime
     settings,
     appInfo: { appVersion: options.appVersion ?? '1.0.0', buildNumber: options.buildNumber ?? 1 },
     logDegraded: false,
+    getLogDegradedIncident: () => degradedIncident,
+    subscribeLogDegraded: (listener) => {
+      degradedListeners.add(listener);
+      return () => {
+        degradedListeners.delete(listener);
+      };
+    },
   };
   return { runtime, clock, ids, logger, storage, services, settings };
 }

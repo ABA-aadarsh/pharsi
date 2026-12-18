@@ -218,7 +218,7 @@ describe('SettingsScreen', () => {
     jest.restoreAllMocks();
   });
 
-  it('renders Reminders, Appearance, Categories, Data backup row, About, and no Diagnostics row', async () => {
+  it('renders Reminders, Appearance, Categories, Data backup and Diagnostics rows, and About', async () => {
     await renderWithProviders(<SettingsScreen />, {
       appVersion: '2.1.0',
       buildNumber: 9,
@@ -236,8 +236,9 @@ describe('SettingsScreen', () => {
     expect(screen.getByText(en.settings.about.tagline)).toBeTruthy();
     expect(screen.getByTestId('settings-categories-row')).toBeTruthy();
     expect(screen.getByTestId('settings-backup-row')).toBeTruthy();
-    expect(screen.queryByTestId('settings-diagnostics-row')).toBeNull();
-    expect(screen.queryByText(en.settings.diagnostics.rowTitle)).toBeNull();
+    expect(screen.getByTestId('settings-diagnostics-row')).toBeTruthy();
+    expect(screen.getByText(en.settings.diagnostics.rowTitle)).toBeTruthy();
+    expect(screen.getByText(en.settings.diagnostics.subtitle)).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByText(en.settings.backup.never)).toBeTruthy();
     });
@@ -247,6 +248,9 @@ describe('SettingsScreen', () => {
     mockPush.mockClear();
     await fireEvent.press(screen.getByTestId('settings-backup-row'));
     expect(mockPush).toHaveBeenCalledWith('/settings/backup');
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByTestId('settings-diagnostics-row'));
+    expect(mockPush).toHaveBeenCalledWith('/settings/diagnostics');
   });
 
   it.each([

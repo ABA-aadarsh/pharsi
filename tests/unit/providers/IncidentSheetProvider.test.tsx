@@ -2,6 +2,7 @@ import { Pressable, Text } from 'react-native';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { en } from '@/copy/en';
 import { buildIncidentNoticeView } from '@/copy/presenters';
+import { localDateTimeLabelWithZone } from '@/domain/dates';
 import { IncidentCode } from '@/domain/errors';
 import { recordDirectIncident } from '@/providers/incident-logging';
 import { useIncidentSheet } from '@/providers/IncidentSheetProvider';
@@ -20,9 +21,26 @@ function SheetTrigger({
   readonly openById?: string;
   readonly unknownId?: string;
 }) {
-  const { openIncident, openIncidentById, closeIncident } = useIncidentSheet();
+  const { openIncident, openIncidentById, closeIncident, setDiagnosticsScreenActive } =
+    useIncidentSheet();
   return (
     <>
+      <Pressable
+        testID="diagnostics-active"
+        onPress={() => {
+          setDiagnosticsScreenActive(true);
+        }}
+      >
+        <Text>diagnostics active</Text>
+      </Pressable>
+      <Pressable
+        testID="diagnostics-inactive"
+        onPress={() => {
+          setDiagnosticsScreenActive(false);
+        }}
+      >
+        <Text>diagnostics inactive</Text>
+      </Pressable>
       <Pressable
         testID="open-view"
         onPress={() => {
@@ -93,6 +111,11 @@ describe('IncidentSheetProvider', () => {
       expect(screen.getByText('db.write')).toBeTruthy();
     });
     expect(screen.getByText(en.incident.field.summary)).toBeTruthy();
+    expect(
+      screen.getByText(
+        localDateTimeLabelWithZone(new Date('2026-12-17T15:30:00.000Z'), 'Asia/Kathmandu'),
+      ),
+    ).toBeTruthy();
     expect(screen.getByText(en.incident.stepsTitle)).toBeTruthy();
     expect(screen.getByText('operation')).toBeTruthy();
     expect(screen.getByText('phase: write')).toBeTruthy();
@@ -194,5 +217,42 @@ describe('IncidentSheetProvider', () => {
     });
     expect(screen.getByText(en.incident.trace.empty)).toBeTruthy();
     expect(clock.now()).toBeInstanceOf(Date);
+  });
+
+  it('hides Open Diagnostics while Diagnostics is active and restores it otherwise', async () => {
+    const harness = createFakeRuntime();
+    const view = await logTestIncident(harness);
+    const onOpenDiagnostics = jest.fn();
+    await renderWithProviders(<SheetTrigger view={view} />, { harness, onOpenDiagnostics });
+    await fireEvent.press(screen.getByTestId('diagnostics-active'));
+    await fireEvent.press(screen.getByTestId('open-view'));
+    await waitFor(() => {
+      expect(screen.getByTestId('incident-sheet')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('incident-sheet-open-diagnostics')).toBeNull();
+    expect(screen.getByTestId('incident-sheet-close')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('diagnostics-inactive'));
+    expect(screen.getByTestId('incident-sheet-open-diagnostics')).toBeTruthy();
+  });
+
+  it('renders unknown/future code fallback copy with safe stored summary and Close only when not found', async () => {
+    const harness = createFakeRuntime();
+    const notice = buildIncidentNoticeView({
+      code: 'FUTURE_UNKNOWN_CODE',
+      incidentId: UNKNOWN_ID,
+      summary: 'A future safe summary.',
+    });
+    await renderWithProviders(<SheetTrigger view={notice} />, { harness });
+    await fireEvent.press(screen.getByTestId('open-view'));
+    await waitFor(() => {
+      expect(screen.getByTestId('incident-sheet')).toBeTruthy();
+    });
+    expect(screen.getByText('FUTURE_UNKNOWN_CODE')).toBeTruthy();
+    expect(screen.getByText('A future safe summary.')).toBeTruthy();
+    expect(screen.getByText(en.incident.privacyNote)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('incident-sheet-close'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('incident-sheet')).toBeNull();
+    });
   });
 });

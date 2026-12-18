@@ -6,6 +6,7 @@ import { err, ok } from '@/domain/result';
 import type { RestoreApplyOutcome, RestoreService } from '@/services/restore-service';
 import type { ServiceResult } from '@/services/results';
 import { RecoveryScreen } from '@/features/recovery';
+import type { DiagnosticsService } from '@/services/diagnostics-service';
 import { makePreparedRestore } from '../../helpers/restore';
 import {
   createDeferred,
@@ -13,6 +14,31 @@ import {
   makeAppFailure,
   renderWithProviders,
 } from '../../helpers/ui';
+
+function makeDiagnostics(overrides: Partial<DiagnosticsService> = {}): DiagnosticsService {
+  return {
+    listIncidents: () =>
+      Promise.resolve(
+        ok({
+          incidents: [],
+          totalIncidentCount: 0,
+          logHealth: {
+            writeStatus: 'ok' as const,
+            readStatus: 'ok' as const,
+            filesPresent: 0,
+            unwrittenIncidents: 0,
+            unreadableLines: 0,
+          },
+          logAvailable: true,
+        }),
+      ),
+    exportDiagnostics: () =>
+      Promise.resolve(
+        ok({ outcome: 'saved' as const, fileName: 'pharsi-diagnostics-20261217-210000.json' }),
+      ),
+    ...overrides,
+  };
+}
 
 function makeFailure() {
   return makeAppFailure({
@@ -39,15 +65,17 @@ function makeRestore(overrides: Partial<RestoreService> = {}): RestoreService {
 }
 
 describe('RecoveryScreen', () => {
-  it('shows title, body, incident card with Details, Restore and Try again, and no diagnostics/reset actions', async () => {
+  it('shows title, body, incident card with Details, Restore, Export diagnostics, and Try again', async () => {
     const failure = makeFailure();
     const onTryAgain = jest.fn();
     const restore = makeRestore();
+    const diagnostics = makeDiagnostics();
     await renderWithProviders(
       <RecoveryScreen
         failure={failure}
         onTryAgain={onTryAgain}
         restoreService={restore}
+        diagnosticsService={diagnostics}
         timeZone="Asia/Kathmandu"
       />,
     );
@@ -56,9 +84,9 @@ describe('RecoveryScreen', () => {
     expect(screen.getByText(en.recovery.body)).toBeTruthy();
     expect(screen.getByText(/Code DB_OPEN_FAILED/)).toBeTruthy();
     expect(screen.getByTestId('recovery-restore-button')).toBeTruthy();
+    expect(screen.getByTestId('recovery-export-diagnostics-button')).toBeTruthy();
+    expect(screen.getByText(en.recovery.exportDiagnostics)).toBeTruthy();
     expect(screen.getByTestId('recovery-try-again-button')).toBeTruthy();
-    expect(screen.queryByTestId('recovery-export-diagnostics-button')).toBeNull();
-    expect(screen.queryByText(en.recovery.exportDiagnostics)).toBeNull();
     expect(screen.getByLabelText(en.a11y.mascot.oops)).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId('recovery-try-again-button'));
@@ -67,6 +95,101 @@ describe('RecoveryScreen', () => {
     await waitFor(() => {
       expect(screen.getByTestId('incident-sheet')).toBeTruthy();
     });
+  });
+
+  it('exports diagnostics from Recovery with source recovery and shows the success toast', async () => {
+    const deferred =
+      createDeferred<ServiceResult<{ readonly outcome: 'saved'; readonly fileName: string }>>();
+    const exportDiagnostics = jest.fn(() => deferred.promise);
+    const diagnostics = makeDiagnostics({ exportDiagnostics });
+    await renderWithProviders(
+      <RecoveryScreen
+        failure={makeFailure()}
+        onTryAgain={jest.fn()}
+        diagnosticsService={diagnostics}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('recovery-export-diagnostics-button'));
+    expect(exportDiagnostics).toHaveBeenCalledWith({ source: 'recovery', trigger: 'mutation' });
+    expect(screen.getByText(en.diagnostics.exporting)).toBeTruthy();
+    expect(
+      screen.getByTestId('recovery-export-diagnostics-button').props.accessibilityState,
+    ).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    await act(() => {
+      deferred.resolve(
+        ok({ outcome: 'saved', fileName: 'pharsi-diagnostics-20261217-210000.json' }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText(en.diagnostics.exportedToast)).toBeTruthy();
+    });
+    expect(screen.queryByTestId('recovery-export-error-notice')).toBeNull();
+  });
+
+  it('shows an ErrorNotice with incident Details when Recovery diagnostics export fails', async () => {
+    const failure = makeAppFailure({
+      code: IncidentCode.DIAGNOSTICS_EXPORT_FAILED,
+      operation: 'diagnostics.export',
+      incidentId: '44444444-4444-4444-8444-444444444444',
+      summary: getIncidentTechnicalSummary(IncidentCode.DIAGNOSTICS_EXPORT_FAILED),
+    });
+    const diagnostics = makeDiagnostics({
+      exportDiagnostics: () => Promise.resolve(err(failure)),
+    });
+    const restore = makeRestore();
+    await renderWithProviders(
+      <RecoveryScreen
+        failure={makeFailure()}
+        onTryAgain={jest.fn()}
+        restoreService={restore}
+        diagnosticsService={diagnostics}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('recovery-export-diagnostics-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('recovery-export-error-notice')).toBeTruthy();
+    });
+    expect(screen.getByText(/Code DIAGNOSTICS_EXPORT_FAILED/)).toBeTruthy();
+    expect(
+      screen.getByText(getIncidentPresenter(IncidentCode.DIAGNOSTICS_EXPORT_FAILED).title),
+    ).toBeTruthy();
+    expect(screen.getByTestId('recovery-restore-button')).toBeTruthy();
+    expect(screen.getByTestId('recovery-try-again-button')).toBeTruthy();
+    const detailsButtons = screen.getAllByTestId('error-notice-details');
+    const lastDetails = detailsButtons[detailsButtons.length - 1];
+    expect(lastDetails).toBeDefined();
+    if (lastDetails !== undefined) {
+      await fireEvent.press(lastDetails);
+    }
+    await waitFor(() => {
+      expect(screen.getByTestId('incident-sheet')).toBeTruthy();
+    });
+  });
+
+  it('ignores diagnostics export cancellation silently', async () => {
+    const diagnostics = makeDiagnostics({
+      exportDiagnostics: () => Promise.resolve(ok({ outcome: 'cancelled' as const })),
+    });
+    await renderWithProviders(
+      <RecoveryScreen
+        failure={makeFailure()}
+        onTryAgain={jest.fn()}
+        diagnosticsService={diagnostics}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('recovery-export-diagnostics-button'));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('recovery-export-diagnostics-button').props.accessibilityState,
+      ).toMatchObject({
+        disabled: false,
+      });
+    });
+    expect(screen.queryByText(en.diagnostics.exportedToast)).toBeNull();
+    expect(screen.queryByTestId('recovery-export-error-notice')).toBeNull();
   });
 
   it('shows a loading overlay and ErrorNotice for an invalid restore file and stays on Recovery', async () => {
@@ -210,10 +333,24 @@ describe('RecoveryScreen', () => {
     expect(onRestored).not.toHaveBeenCalled();
   });
 
-  it('omits the Restore action when no restore service is wired (not a dead link)', async () => {
-    await renderWithProviders(<RecoveryScreen failure={makeFailure()} onTryAgain={jest.fn()} />);
+  it('omits actions without services instead of rendering dead links', async () => {
+    const first = await renderWithProviders(
+      <RecoveryScreen failure={makeFailure()} onTryAgain={jest.fn()} />,
+    );
     expect(screen.getByTestId('recovery-screen')).toBeTruthy();
     expect(screen.queryByTestId('recovery-restore-button')).toBeNull();
+    expect(screen.queryByTestId('recovery-export-diagnostics-button')).toBeNull();
     expect(screen.getByTestId('recovery-try-again-button')).toBeTruthy();
+    await first.unmount();
+
+    await renderWithProviders(
+      <RecoveryScreen
+        failure={makeFailure()}
+        onTryAgain={jest.fn()}
+        diagnosticsService={makeDiagnostics()}
+      />,
+    );
+    expect(screen.queryByTestId('recovery-restore-button')).toBeNull();
+    expect(screen.getByTestId('recovery-export-diagnostics-button')).toBeTruthy();
   });
 });

@@ -12,11 +12,13 @@ import {
   type IncidentNoticeView,
 } from '@/copy/presenters';
 import { IncidentCode, appFailure, type AppFailure, type SafeContext } from '@/domain/errors';
+import type { LogIncidentRecord } from '@/domain/diagnostics';
 import { err } from '@/domain/result';
 import { mappedFailure, runOperation, type OperationLogger } from '@/core/operations';
 import { fireAndForget } from '@/core/event-action';
 import { incidentViewFromError } from '@/providers/query';
 import type { AppBootstrapper, BootstrappedApp } from '@/services/app-bootstrap';
+import type { DiagnosticsService } from '@/services/diagnostics-service';
 import type { RestoreApplyOutcome, RestoreService } from '@/services/restore-service';
 import type {
   AppBuildInfo,
@@ -25,6 +27,7 @@ import type {
   AppLogger,
   BootstrapRuntime,
   LoggerSetup,
+  LogDegradedListener,
 } from '@/providers/runtime-types';
 
 export interface BootstrapBase {
@@ -33,6 +36,8 @@ export interface BootstrapBase {
   readonly logger: AppLogger;
   readonly appInfo: AppBuildInfo;
   readonly logDegraded: boolean;
+  readonly getLogDegradedIncident?: () => LogIncidentRecord | null;
+  readonly subscribeLogDegraded?: (listener: LogDegradedListener) => () => void;
 }
 
 export type AppBootstrapPhase =
@@ -60,6 +65,8 @@ export interface UseAppBootstrapResult {
   readonly retryBootstrap: () => void;
   /** Restore service available on the Recovery screen (live DB unusable). */
   readonly recoveryRestore: RestoreService | null;
+  /** Diagnostics service for Recovery (database state reported unavailable). */
+  readonly recoveryDiagnostics: DiagnosticsService | null;
   /** Transition to the ready app after a successful Recovery restore. */
   readonly completeRecoveryRestore: (result: RecoveryRestoreSuccess) => void;
   /** Enter Recovery when a restore rollback left the live database unusable. */
@@ -87,6 +94,9 @@ function runtimeFor(
     logDegraded: setup.logDegraded,
     ...(setup.getLogDegradedIncident !== undefined
       ? { getLogDegradedIncident: setup.getLogDegradedIncident }
+      : {}),
+    ...(setup.subscribeLogDegraded !== undefined
+      ? { subscribeLogDegraded: setup.subscribeLogDegraded }
       : {}),
   };
 }
@@ -134,6 +144,7 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
   const [phase, setPhase] = useState<AppBootstrapPhase>({ status: 'loading' });
   const [retrying, setRetrying] = useState(false);
   const [recoveryRestore, setRecoveryRestore] = useState<RestoreService | null>(null);
+  const [recoveryDiagnostics, setRecoveryDiagnostics] = useState<DiagnosticsService | null>(null);
   const depsRef = useRef(deps);
   const mountedRef = useRef(true);
   const bootstrapperRef = useRef<AppBootstrapper | null>(null);
@@ -154,6 +165,12 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
       logger: setup.logger,
       appInfo: current.appInfo,
       logDegraded: setup.logDegraded,
+      ...(setup.getLogDegradedIncident !== undefined
+        ? { getLogDegradedIncident: setup.getLogDegradedIncident }
+        : {}),
+      ...(setup.subscribeLogDegraded !== undefined
+        ? { subscribeLogDegraded: setup.subscribeLogDegraded }
+        : {}),
     };
   }, []);
 
@@ -168,6 +185,7 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
       bootstrapperRef.current = bootstrapper;
       if (mountedRef.current) {
         setRecoveryRestore(bootstrapper.createRecoveryRestore());
+        setRecoveryDiagnostics(bootstrapper.createRecoveryDiagnostics());
       }
       if (current.afterLoggerReady !== undefined) {
         await current.afterLoggerReady(setup.logger);
@@ -290,6 +308,12 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
       settings: result.settings,
       appInfo: base.appInfo,
       logDegraded: base.logDegraded,
+      ...(base.getLogDegradedIncident !== undefined
+        ? { getLogDegradedIncident: base.getLogDegradedIncident }
+        : {}),
+      ...(base.subscribeLogDegraded !== undefined
+        ? { subscribeLogDegraded: base.subscribeLogDegraded }
+        : {}),
       pendingToast: { message: en.restore.restoredToast, mascot: true },
       ...(pendingGlobalNotice !== undefined ? { pendingGlobalNotice } : {}),
     };
@@ -301,6 +325,7 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
     retrying,
     retryBootstrap,
     recoveryRestore,
+    recoveryDiagnostics,
     completeRecoveryRestore,
     enterRecovery,
   };

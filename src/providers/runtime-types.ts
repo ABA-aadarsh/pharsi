@@ -38,10 +38,13 @@ export interface AppLogger extends OperationLogger {
   flushPending?: (timeoutMs?: number) => Promise<void>;
 }
 
+export type LogDegradedListener = (incident: LogIncidentRecord) => void;
+
 export interface LoggerSetup {
   readonly logger: AppLogger;
   readonly logDegraded: boolean;
   readonly getLogDegradedIncident?: () => LogIncidentRecord | null;
+  readonly subscribeLogDegraded?: (listener: LogDegradedListener) => () => void;
 }
 
 export interface BootstrapRuntime {
@@ -53,6 +56,7 @@ export interface BootstrapRuntime {
   readonly appInfo: AppBuildInfo;
   readonly logDegraded: boolean;
   readonly getLogDegradedIncident?: () => LogIncidentRecord | null;
+  readonly subscribeLogDegraded?: (listener: LogDegradedListener) => () => void;
   /** One-shot toast shown when the providers mount (for example after recovery restore). */
   readonly pendingToast?: PendingToast;
   /** One-shot non-blocking failure notice shown when the providers mount. */

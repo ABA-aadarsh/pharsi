@@ -272,6 +272,28 @@ export function localDateTimeLabel(instant: Date, timeZone: string): string {
 }
 
 /**
+ * Local date/time label with the zone abbreviation when Intl provides one,
+ * for example `17 Dec 2026, 9:42 PM GMT+5:45`. Falls back to the plain label.
+ */
+export function localDateTimeLabelWithZone(instant: Date, timeZone: string): string {
+  const base = localDateTimeLabel(instant, timeZone);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'short',
+    }).formatToParts(instant);
+    const zonePart = parts.find((part) => part.type === 'timeZoneName')?.value;
+    if (typeof zonePart === 'string') {
+      const cleaned = zonePart.replace(/[\u0000-\u001F\u007F-\u009F]/gu, '').trim();
+      if (cleaned.length > 0 && cleaned.length <= 24) return `${base} ${cleaned}`;
+    }
+  } catch (_error) {
+    return base;
+  }
+  return base;
+}
+
+/**
  * 12-hour clock label for a local hour/minute pair, for example `9:00 PM` or
  * `12:00 AM`. Used for reminder times that are stored as hour/minute integers.
  */

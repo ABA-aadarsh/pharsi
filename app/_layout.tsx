@@ -30,17 +30,21 @@ import { systemIdGenerator } from '@/platform/ids';
 import { createLoggerStorage } from '@/platform/logger-sink';
 import { configureNotificationHandler, notificationScheduler } from '@/platform/notifications';
 import { sqliteOpener } from '@/platform/sqlite-opener';
+import { installGlobalErrorHandlers } from '@/providers/global-error-handlers';
 import type {
   AppBuildInfo,
   AppClock,
   AppIdGenerator,
   AppLogger,
   LoggerSetup,
+  LogDegradedListener,
 } from '@/providers/runtime-types';
 import { createAppBootstrapper, type AppBootstrapper } from '@/services/app-bootstrap';
 
-// Hold the native splash screen at module scope (architecture §4).
+// Hold the native splash screen and install global JS error handlers at module
+// scope, before any database work (architecture §4).
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+const globalErrorHandlers = installGlobalErrorHandlers();
 
 // Register the foreground notification handler before the DB is touched.
 const notificationHandlerResult = configureNotificationHandler();
@@ -112,6 +116,7 @@ function createProductionEnvironment(): ProductionEnvironment {
     }
 
     let degradedIncident: LogIncidentRecord | null = null;
+    const degradedListeners = new Set<LogDegradedListener>();
     const logger = createLogger({
       storage,
       now: () => clock.now(),
@@ -121,12 +126,26 @@ function createProductionEnvironment(): ProductionEnvironment {
       androidApiLevel: snapshot.apiLevel,
       onFirstDegraded: (incident) => {
         degradedIncident = incident;
+        for (const listener of [...degradedListeners]) {
+          try {
+            listener(incident);
+          } catch (_error) {
+            continue;
+          }
+        }
       },
     });
+    globalErrorHandlers.bindEnvironment({ logger, clock, ids });
     return {
       logger,
       logDegraded: logDegraded || logger.getHealth().writeStatus === 'degraded',
       getLogDegradedIncident: () => degradedIncident,
+      subscribeLogDegraded: (listener: LogDegradedListener): (() => void) => {
+        degradedListeners.add(listener);
+        return () => {
+          degradedListeners.delete(listener);
+        };
+      },
     };
   };
 
@@ -179,6 +198,7 @@ function RootNavigator() {
       <Stack.Screen name="settings/categories" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/category-edit" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/backup" options={{ presentation: 'card' }} />
+      <Stack.Screen name="settings/diagnostics" options={{ presentation: 'card' }} />
     </Stack>
   );
 }
@@ -227,6 +247,7 @@ export default function RootLayout() {
         onRetryBootstrap={bootstrap.retryBootstrap}
         onOpenDiagnostics={handleOpenDiagnostics}
         recoveryRestore={bootstrap.recoveryRestore}
+        recoveryDiagnostics={bootstrap.recoveryDiagnostics}
         onRecoveryRestored={bootstrap.completeRecoveryRestore}
         onEnterRecovery={bootstrap.enterRecovery}
       >

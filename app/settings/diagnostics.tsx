@@ -1,5 +1,5 @@
-import { DiagnosticsPlaceholderScreen } from '@/features/diagnostics';
+import { DiagnosticsScreen } from '@/features/diagnostics';
 
 export default function DiagnosticsRoute() {
-  return <DiagnosticsPlaceholderScreen />;
+  return <DiagnosticsScreen />;
 }

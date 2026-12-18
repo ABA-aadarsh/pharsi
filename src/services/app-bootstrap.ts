@@ -16,7 +16,6 @@ import {
   type AppDatabase,
   type PreparedAppDatabase,
 } from '@/db/database';
-import type { OperationLogger } from '@/core/operations';
 import { IncidentCode, type AppFailure } from '@/domain/errors';
 import { err, ok, type Result } from '@/domain/result';
 import {
@@ -35,6 +34,11 @@ import { createBackupService, type BackupService } from '@/services/backup-servi
 import { createBudgetService, type BudgetService } from '@/services/budget-service';
 import { createCategoryService, type CategoryService } from '@/services/category-service';
 import { createCsvService, type CsvService } from '@/services/csv-service';
+import {
+  createDiagnosticsService,
+  type DiagnosticsLogger,
+  type DiagnosticsService,
+} from '@/services/diagnostics-service';
 import { createEntryService, type EntryService } from '@/services/entry-service';
 import { createReminderService, type ReminderService } from '@/services/reminder-service';
 import { createRestoreService, type RestoreService } from '@/services/restore-service';
@@ -50,7 +54,7 @@ export interface ServiceContainerDeps {
   readonly db: AppDatabase;
   readonly clock: Clock;
   readonly ids: IdGenerator;
-  readonly logger: OperationLogger;
+  readonly logger: DiagnosticsLogger;
   readonly notifications: NotificationScheduler;
   readonly fileExporter: FileExporter;
   readonly filePicker: FilePicker;
@@ -71,6 +75,7 @@ export interface ServiceContainer {
   readonly backup: BackupService;
   readonly csv: CsvService;
   readonly restore: RestoreService;
+  readonly diagnostics: DiagnosticsService;
 }
 
 /** Build all application services for one database handle and environment. */
@@ -121,6 +126,17 @@ export function createServiceContainer(deps: ServiceContainerDeps): ServiceConta
       liveDb: liveDatabase !== null ? deps.db : null,
       buildRestoredContainer,
     }),
+    diagnostics: createDiagnosticsService({
+      db: deps.db,
+      clock: deps.clock,
+      ids: deps.ids,
+      logger: deps.logger,
+      appInfo: deps.appInfo,
+      notifications: deps.notifications,
+      fileExporter: deps.fileExporter,
+      exportsDirectory: APP_DIRECTORIES.exports,
+      databaseConnection: liveDatabase !== null ? liveDatabase.connection : null,
+    }),
   };
 }
 
@@ -133,7 +149,7 @@ export interface AppBootstrapDependencies {
   readonly opener: SqliteOpener;
   readonly clock: Clock;
   readonly ids: IdGenerator;
-  readonly logger: OperationLogger;
+  readonly logger: DiagnosticsLogger;
   readonly notifications: NotificationScheduler;
   readonly fileExporter: FileExporter;
   readonly filePicker: FilePicker;
@@ -153,6 +169,8 @@ export interface AppBootstrapper {
   tryAgain(): Promise<BootstrapOutcome>;
   /** Restore service for Recovery when the live database cannot be opened. */
   createRecoveryRestore(): RestoreService;
+  /** Diagnostics service for Recovery with database state reported unavailable. */
+  createRecoveryDiagnostics(): DiagnosticsService;
 }
 
 export function createAppBootstrapper(dependencies: AppBootstrapDependencies): AppBootstrapper {
@@ -219,6 +237,19 @@ export function createAppBootstrapper(dependencies: AppBootstrapDependencies): A
         liveDatabase: null,
         liveDb: null,
         buildRestoredContainer: (prepared, opened) => buildContainer(prepared, opened),
+      });
+    },
+    createRecoveryDiagnostics(): DiagnosticsService {
+      return createDiagnosticsService({
+        db: null,
+        clock: dependencies.clock,
+        ids: dependencies.ids,
+        logger: dependencies.logger,
+        appInfo: dependencies.appInfo,
+        notifications: dependencies.notifications,
+        fileExporter: dependencies.fileExporter,
+        exportsDirectory: APP_DIRECTORIES.exports,
+        databaseConnection: null,
       });
     },
   };

@@ -17,6 +17,7 @@ import {
   isValidMonthKey,
   localDateOf,
   localDateTimeLabel,
+  localDateTimeLabelWithZone,
   localTimeLabel,
   monthEndDate,
   monthKeyFromDate,
@@ -281,5 +282,22 @@ describe('Complete tracked months', () => {
     expect(completeTrackedMonths(ld('2026-12-17'), ld('2026-09-01'), -1)).toEqual([]);
     expect(completeTrackedMonths(ld('2000-01-05'), ld('2000-01-01'))).toEqual([]);
     expect(completeTrackedMonths(ld('2000-02-01'), ld('2000-01-01'))).toEqual([mk(200001)]);
+  });
+});
+
+describe('Local date-time label with zone abbreviation', () => {
+  it('appends the Intl zone abbreviation when available and preserves the base label', () => {
+    const instant = new Date('2026-12-17T15:30:00.000Z');
+    const base = localDateTimeLabel(instant, 'Asia/Kathmandu');
+    expect(base).toBe('17 Dec 2026, 9:15 PM');
+    const withZone = localDateTimeLabelWithZone(instant, 'Asia/Kathmandu');
+    expect(withZone.startsWith(base)).toBe(true);
+    expect(withZone.length).toBeGreaterThan(base.length);
+    const utc = localDateTimeLabelWithZone(instant, 'UTC');
+    expect(utc.startsWith(localDateTimeLabel(instant, 'UTC'))).toBe(true);
+  });
+
+  it('throws for an invalid instant like the base label', () => {
+    expect(() => localDateTimeLabelWithZone(new Date('not-a-date'), 'UTC')).toThrow(RangeError);
   });
 });

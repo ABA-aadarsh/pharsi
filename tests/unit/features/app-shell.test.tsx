@@ -90,8 +90,34 @@ function makeBootstrapper(
         recovery: { kind: 'unchanged' },
       }),
   };
+  const recoveryDiagnostics = {
+    listIncidents: () =>
+      Promise.resolve(
+        ok({
+          incidents: [],
+          totalIncidentCount: 0,
+          logHealth: {
+            writeStatus: 'ok' as const,
+            readStatus: 'ok' as const,
+            filesPresent: 0,
+            unwrittenIncidents: 0,
+            unreadableLines: 0,
+          },
+          logAvailable: true,
+        }),
+      ),
+    exportDiagnostics: () =>
+      Promise.resolve(
+        ok({ outcome: 'saved' as const, fileName: 'pharsi-diagnostics-20261217-210000.json' }),
+      ),
+  };
   return {
-    bootstrapper: { bootstrap, tryAgain, createRecoveryRestore: () => recoveryRestore },
+    bootstrapper: {
+      bootstrap,
+      tryAgain,
+      createRecoveryRestore: () => recoveryRestore,
+      createRecoveryDiagnostics: () => recoveryDiagnostics,
+    },
     bootstrap,
     tryAgain,
   };
@@ -423,7 +449,7 @@ describe('RootGate', () => {
     await third.unmount();
   });
 
-  it('renders Recovery with Restore/Try again on bootstrap failure, no Export diagnostics yet, and Try again retries bootstrap', async () => {
+  it('renders Recovery with Restore, Export diagnostics, Try again on bootstrap failure and retries bootstrap', async () => {
     const harness = createFakeRuntime();
     const onRetryBootstrap = jest.fn();
     const onRecoveryRestored = jest.fn();
@@ -444,6 +470,7 @@ describe('RootGate', () => {
       retrying: false,
       onRetryBootstrap,
       recoveryRestore,
+      recoveryDiagnostics: harness.services.diagnostics,
       onRecoveryRestored,
     });
     expect(screen.getByTestId('recovery-screen')).toBeTruthy();
@@ -452,8 +479,12 @@ describe('RootGate', () => {
     expect(screen.getByText(/Code DB_MIGRATION_FAILED/)).toBeTruthy();
     expect(screen.getByTestId('recovery-restore-button')).toBeTruthy();
     expect(screen.getByText(en.recovery.restore)).toBeTruthy();
-    expect(screen.queryByText(en.recovery.exportDiagnostics)).toBeNull();
-    expect(screen.queryByTestId('recovery-export-diagnostics-button')).toBeNull();
+    expect(screen.getByTestId('recovery-export-diagnostics-button')).toBeTruthy();
+    expect(screen.getByText(en.recovery.exportDiagnostics)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('recovery-export-diagnostics-button'));
+    await waitFor(() => {
+      expect(screen.getByText(en.diagnostics.exportedToast)).toBeTruthy();
+    });
     await fireEvent.press(screen.getByTestId('recovery-try-again-button'));
     expect(onRetryBootstrap).toHaveBeenCalledTimes(1);
   });

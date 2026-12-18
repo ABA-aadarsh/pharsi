@@ -23,6 +23,7 @@ export type {
   AppSettings,
   BootstrapRuntime,
   LoggerSetup,
+  LogDegradedListener,
 } from './runtime-types';
 
 export interface ReconcileReminderOptions {

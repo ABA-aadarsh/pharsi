@@ -86,7 +86,7 @@ export function OnboardingScreen() {
       });
       if (result.reminder !== null && !result.reminder.ok) {
         const view = incidentViewFromError(result.reminder.error);
-        if (view !== null) showGlobalNotice(view);
+        if (view !== null) showGlobalNotice(view, { throttled: true });
       }
       router.replace('/today');
     },

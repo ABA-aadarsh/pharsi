@@ -1,12 +1,12 @@
 /**
  * Settings root (UX §5.7, FR-070/071/073): Reminders, Appearance, Categories
- * row, and About. Data rows (Backup & restore, Diagnostics) arrive in P10/P11
- * with their destinations, so no dead links are rendered here.
+ * row, Data rows (Backup & restore, Diagnostics), and About. Each row has a
+ * working destination; no incident count or badge is shown on Diagnostics.
  */
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArchiveRestore, ChevronRight, Tags } from 'lucide-react-native';
+import { ArchiveRestore, ChevronRight, NotebookPen, Tags } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { en } from '@/copy/en';
 import { formatVersionLabel, settingsBackupSubtitle } from '@/copy/format';
@@ -158,6 +158,40 @@ export function SettingsScreen() {
                 <ChevronRight size={20} strokeWidth={2} color={colors.textTertiary} />
               </View>
             </Pressable>
+            <Pressable
+              testID="settings-diagnostics-row"
+              onPress={() => {
+                router.push('/settings/diagnostics');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={en.settings.diagnostics.rowTitle}
+              accessibilityHint={en.settings.diagnostics.subtitle}
+              style={({ pressed }) => [
+                styles.row,
+                styles.rowDivider,
+                { borderTopColor: colors.outline },
+                pressed ? { backgroundColor: colors.surfaceMuted } : null,
+              ]}
+            >
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.rowIcon, { backgroundColor: colors.primaryContainer }]}
+              >
+                <NotebookPen size={20} strokeWidth={2} color={colors.onPrimaryContainer} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  {en.settings.diagnostics.rowTitle}
+                </Text>
+                <Text style={[type.bodySmall, { color: colors.textSecondary }]}>
+                  {en.settings.diagnostics.subtitle}
+                </Text>
+              </View>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ChevronRight size={20} strokeWidth={2} color={colors.textTertiary} />
+              </View>
+            </Pressable>
           </Card>
         </View>
 
@@ -207,6 +241,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderRadius: radii.card,
+  },
+  rowDivider: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
   },
   rowIcon: {
     width: 40,

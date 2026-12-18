@@ -1,0 +1,165 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- tapOn:
+    id: 'keypad-key-4'
+- tapOn:
+    id: 'keypad-key-8'
+- tapOn:
+    id: 'keypad-key-3'
+- tapOn:
+    id: 'keypad-key-9'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- tapOn:
+    id: 'entry-note-input'
+- inputText: 'canary-note-7f3a'
+- hideKeyboard
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*4,83,921'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-backup-row'
+    direction: DOWN
+- tapOn:
+    id: 'settings-backup-row'
+- assertVisible:
+    id: 'backup-screen'
+- tapOn:
+    id: 'restore-choose-file-button'
+- extendedWaitUntil:
+    visible: 'Downloads'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Downloads'
+    commands:
+      - tapOn: 'Downloads'
+- extendedWaitUntil:
+    visible: 'not-a-backup.json'
+    timeout: 15000
+- tapOn: 'not-a-backup.json'
+- extendedWaitUntil:
+    visible:
+      id: 'error-notice'
+    timeout: 12000
+- assertVisible: '.*RESTORE_VALIDATION_FAILED.*'
+- assertVisible: '.*Your current data was not changed.*'
+- tapOn:
+    id: 'error-notice-details'
+- extendedWaitUntil:
+    visible:
+      id: 'incident-sheet'
+    timeout: 8000
+- assertVisible: 'Incident details'
+- assertVisible:
+    id: 'incident-code-chip'
+- assertVisible: 'RESTORE_VALIDATION_FAILED'
+- assertVisible: 'Incident ID'
+- assertVisible: 'Diagnostic details never include amounts, notes, categories, or records.'
+- tapOn:
+    id: 'incident-sheet-close'
+- extendedWaitUntil:
+    notVisible:
+      id: 'incident-sheet'
+    timeout: 5000
+- tapOn:
+    id: 'backup-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'tab-today'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*4,83,921'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-diagnostics-row'
+    direction: DOWN
+- tapOn:
+    id: 'settings-diagnostics-row'
+- assertVisible:
+    id: 'diagnostics-screen'
+- extendedWaitUntil:
+    visible:
+      id: 'incident-card-RESTORE_VALIDATION_FAILED'
+    timeout: 12000
+- tapOn:
+    id: 'incident-card-RESTORE_VALIDATION_FAILED'
+- extendedWaitUntil:
+    visible:
+      id: 'incident-sheet'
+    timeout: 8000
+- assertVisible:
+    id: 'incident-code-chip'
+- assertVisible: 'RESTORE_VALIDATION_FAILED'
+- assertVisible: 'Incident ID'
+- assertVisible: 'Diagnostic details never include amounts, notes, categories, or records.'
+- assertNotVisible:
+    id: 'incident-sheet-open-diagnostics'
+- tapOn:
+    id: 'incident-sheet-close'
+- extendedWaitUntil:
+    notVisible:
+      id: 'incident-sheet'
+    timeout: 5000
+- tapOn:
+    id: 'diagnostics-export-button'
+- extendedWaitUntil:
+    visible: 'Save'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Downloads'
+    commands:
+      - tapOn: 'Downloads'
+- tapOn: 'Save'
+- extendedWaitUntil:
+    visible: 'Diagnostics exported.'
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible: 'Diagnostics exported.'
+    timeout: 6000
+- tapOn:
+    id: 'diagnostics-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-backup-row'
+    direction: DOWN
+- tapOn:
+    id: 'settings-backup-row'
+- assertVisible:
+    id: 'backup-screen'
+- assertVisible: 'Never backed up.'
+- assertNotVisible: 'Last backup: .*'

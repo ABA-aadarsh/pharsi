@@ -24,6 +24,7 @@ import {
 import { ErrorBoundary } from './ErrorBoundary';
 import { GlobalNoticeProvider, useGlobalNotice } from './GlobalNoticeProvider';
 import { IncidentSheetProvider } from './IncidentSheetProvider';
+import { LogDegradedNotice } from './LogDegradedNotice';
 import {
   createAppQueryClient,
   incidentViewFromError,
@@ -199,6 +200,8 @@ export function AppRuntimeProvider({
     });
   }, [queryClient]);
 
+  const noticeNow = useCallback((): number => runtime.clock.now().getTime(), [runtime.clock]);
+
   return (
     <QueryClientProvider client={queryClient}>
       <BootstrapContext.Provider value={value}>
@@ -210,10 +213,19 @@ export function AppRuntimeProvider({
               {...(onOpenDiagnostics !== undefined ? { onOpenDiagnostics } : {})}
             >
               <GlobalNoticeProvider
+                now={noticeNow}
                 {...(initialRuntime.pendingGlobalNotice !== undefined
                   ? { initialNotice: initialRuntime.pendingGlobalNotice }
                   : {})}
               >
+                <LogDegradedNotice
+                  {...(runtime.getLogDegradedIncident !== undefined
+                    ? { getIncident: runtime.getLogDegradedIncident }
+                    : {})}
+                  {...(runtime.subscribeLogDegraded !== undefined
+                    ? { subscribe: runtime.subscribeLogDegraded }
+                    : {})}
+                />
                 <ErrorBoundary
                   logger={runtime.logger}
                   clock={runtime.clock}
@@ -275,14 +287,14 @@ export function AppLifecycle() {
     (result: ServiceResult<ReminderReconcileOutcome>): void => {
       if (result.ok) return;
       const view = incidentViewFromError(result.error);
-      if (view !== null) showGlobalNotice(view);
+      if (view !== null) showGlobalNotice(view, { throttled: true });
     },
     [showGlobalNotice],
   );
 
   const surfaceUnexpected = useCallback(
     (error: unknown): void => {
-      showGlobalNotice(incidentViewFromUnknown(error));
+      showGlobalNotice(incidentViewFromUnknown(error), { throttled: true });
     },
     [showGlobalNotice],
   );

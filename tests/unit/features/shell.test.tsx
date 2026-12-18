@@ -3,7 +3,7 @@ import { en } from '@/copy/en';
 import { BottomTabBar } from '@/features/shell';
 import { BudgetsScreen } from '@/features/budgets';
 import { SettingsScreen } from '@/features/settings';
-import { DiagnosticsPlaceholderScreen } from '@/features/diagnostics';
+import { DiagnosticsScreen } from '@/features/diagnostics';
 import { renderThemed, renderWithProviders, styleOf } from '../../helpers/ui';
 
 const mockBack = jest.fn();
@@ -21,6 +21,7 @@ jest.mock('expo-router', () => {
       replace: mockReplace,
       navigate: mockNavigate,
     }),
+    usePathname: () => '/settings/diagnostics',
   };
 });
 
@@ -100,12 +101,15 @@ describe('P5 placeholder routes', () => {
     expect(screen.getByText(en.settings.about.tagline)).toBeTruthy();
   });
 
-  it('renders Diagnostics placeholder with a working back action', async () => {
-    await renderWithProviders(<DiagnosticsPlaceholderScreen />);
+  it('renders Diagnostics with intro, export action, empty incidents, and a working back action', async () => {
+    await renderWithProviders(<DiagnosticsScreen />);
     expect(screen.getByTestId('diagnostics-screen')).toBeTruthy();
     expect(screen.getByText(en.diagnostics.title)).toBeTruthy();
-    expect(screen.getByText(en.diagnostics.incidents.empty)).toBeTruthy();
-    expect(screen.getByText(en.incident.privacyNote)).toBeTruthy();
+    expect(screen.getByText(en.diagnostics.intro)).toBeTruthy();
+    expect(screen.getByTestId('diagnostics-export-button')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText(en.diagnostics.incidents.empty)).toBeTruthy();
+    });
     await fireEvent.press(screen.getByTestId('diagnostics-back-button'));
     expect(mockBack).toHaveBeenCalledTimes(1);
   });

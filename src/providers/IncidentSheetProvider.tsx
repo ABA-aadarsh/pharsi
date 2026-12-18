@@ -1,9 +1,10 @@
 /**
  * Incident details sheet provider (UX §3.4; diagnostics spec §7).
  *
- * P5 baseline: safe incident fields, steps from the logger trace when
- * available, privacy note, Close and Open Diagnostics controls. P11 extends
- * global/diagnostics integration without changing this public API.
+ * Shows safe incident fields, chronological steps from the merged logger
+ * traces sharing the correlation ID, privacy note, Close, and Open Diagnostics
+ * unless the Diagnostics screen is already active. Never renders raw error
+ * messages, raw context, or HTML; only allowlisted safe context key/value rows.
  */
 import {
   createContext,
@@ -23,8 +24,12 @@ import {
 } from '@/copy/presenters';
 import { useTheme, useTypography } from '@/design/theme';
 import { radii, spacing } from '@/design/tokens';
-import { localDateTimeLabel } from '@/domain/dates';
-import type { LogIncidentRecord, LogTraceRecord } from '@/domain/diagnostics';
+import { localDateTimeLabel, localDateTimeLabelWithZone } from '@/domain/dates';
+import {
+  isSafeContextKey,
+  type LogIncidentRecord,
+  type LogTraceRecord,
+} from '@/domain/diagnostics';
 import { fireAndForget } from '@/core/event-action';
 import { Button } from '@/ui/Button';
 import { Sheet } from '@/ui/Sheet';
@@ -58,6 +63,8 @@ export interface IncidentSheetContextValue {
   openIncident: (view: IncidentNoticeView) => void;
   openIncidentById: (incidentId: string) => void;
   closeIncident: () => void;
+  /** Diagnostics screen signals it is mounted so Open Diagnostics is hidden. */
+  setDiagnosticsScreenActive: (active: boolean) => void;
 }
 
 export interface IncidentSheetProviderProps {
@@ -75,9 +82,22 @@ function contextEntriesFromTrace(
   const entries: { readonly key: string; readonly value: string }[] = [];
   for (const [key, value] of Object.entries(trace.context)) {
     if (value === undefined) continue;
+    if (!isSafeContextKey(key)) continue;
     entries.push({ key, value: typeof value === 'string' ? value : String(value) });
   }
   return entries;
+}
+
+function orderedTracesForCorrelation(
+  traces: readonly LogTraceRecord[],
+  correlationId: string,
+): readonly LogTraceRecord[] {
+  const indexed: { readonly trace: LogTraceRecord; readonly index: number }[] = [];
+  traces.forEach((trace, index) => {
+    if (trace.correlationId === correlationId) indexed.push({ trace, index });
+  });
+  indexed.sort((a, b) => a.trace.ts.localeCompare(b.trace.ts) || a.index - b.index);
+  return indexed.map((entry) => entry.trace);
 }
 
 function buildLoadedIncident(
@@ -86,7 +106,7 @@ function buildLoadedIncident(
   clock: AppClock,
 ): { readonly view: IncidentNoticeView; readonly details: IncidentSheetDetails } {
   const zone = clock.timeZone();
-  const related = traces.filter((trace) => trace.correlationId === incident.correlationId);
+  const related = orderedTracesForCorrelation(traces, incident.correlationId);
   const steps = related.map((trace, index) => ({
     id: `${trace.correlationId}:${String(index)}:${trace.ts}`,
     timeLabel: localDateTimeLabel(new Date(trace.ts), zone),
@@ -101,7 +121,7 @@ function buildLoadedIncident(
     }),
     details: {
       operation: incident.operation,
-      occurredAtLabel: localDateTimeLabel(new Date(incident.occurredAt), zone),
+      occurredAtLabel: localDateTimeLabelWithZone(new Date(incident.occurredAt), zone),
       summary: incident.summary,
       steps,
     },
@@ -132,6 +152,7 @@ export function IncidentSheetProvider({
   const colors = theme.colors;
   const [state, setState] = useState<IncidentSheetState | null>(null);
   const [details, setDetails] = useState<IncidentSheetDetails | null>(null);
+  const [diagnosticsActive, setDiagnosticsActive] = useState(false);
   const requestRef = useRef(0);
 
   const loadIncident = useCallback(
@@ -213,6 +234,10 @@ export function IncidentSheetProvider({
     setDetails(null);
   }, []);
 
+  const setDiagnosticsScreenActive = useCallback((active: boolean): void => {
+    setDiagnosticsActive(active);
+  }, []);
+
   const value = useMemo<IncidentSheetContextValue>(
     () => ({
       incident: state?.view ?? null,
@@ -221,19 +246,21 @@ export function IncidentSheetProvider({
       openIncident,
       openIncidentById,
       closeIncident,
+      setDiagnosticsScreenActive,
     }),
-    [state, details, openIncident, openIncidentById, closeIncident],
+    [state, details, openIncident, openIncidentById, closeIncident, setDiagnosticsScreenActive],
   );
 
   const currentView = state?.view ?? null;
   const notFound = state?.notFound ?? false;
   const summary = details?.summary ?? currentView?.technicalSummary ?? en.incident.unknownBody;
   const steps = details?.steps ?? [];
+  const showOpenDiagnostics = !notFound && onOpenDiagnostics !== undefined && !diagnosticsActive;
 
   const footer =
     currentView !== null ? (
       <>
-        {!notFound && onOpenDiagnostics !== undefined ? (
+        {showOpenDiagnostics ? (
           <Button
             label={en.incident.openDiagnostics}
             variant="tonal"
