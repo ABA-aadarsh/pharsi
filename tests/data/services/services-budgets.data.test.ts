@@ -1,4 +1,4 @@
-import { evaluateBudgetAdvice } from '@/services/budget-service';
+import { evaluateBudgetAdvice, evaluateCategorySumWarning } from '@/services/budget-service';
 import type { BudgetAdvice } from '@/domain/budgets';
 import type { MinorUnits } from '@/domain/money';
 import { IncidentCode } from '@/domain/errors';
@@ -345,6 +345,11 @@ describe('budget service (data, sql.js)', () => {
     });
     const evaluated = evaluateBudgetAdvice(view.value.advice, 10_000 as MinorUnits);
     expect(evaluated).toEqual(view.value.advice);
+    expect(evaluateCategorySumWarning(null, 10_000 as MinorUnits)).toBeNull();
+    expect(evaluateCategorySumWarning(20_000 as MinorUnits, null)).toBeNull();
+    expect(evaluateCategorySumWarning(20_000 as MinorUnits, 20_000 as MinorUnits)).toBeNull();
+    expect(evaluateCategorySumWarning(20_000 as MinorUnits, 30_000 as MinorUnits)).toBeNull();
+    expect(evaluateCategorySumWarning(20_000 as MinorUnits, 10_000 as MinorUnits)).toBe(10_000);
     const absentMedian: BudgetAdvice = {
       ...view.value.advice,
       status: 'awaiting_amount',

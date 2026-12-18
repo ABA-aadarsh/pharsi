@@ -1,0 +1,249 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-5'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: '−.*Rs.*250'
+- tapOn:
+    id: 'tab-budgets'
+- assertVisible:
+    id: 'budgets-screen'
+- assertVisible: 'Budgets'
+- assertVisible: 'This month'
+- assertVisible: 'History'
+- assertVisible: 'No budgets yet'
+- assertVisible:
+    id: 'budget-overall-set'
+- assertVisible:
+    id: 'budget-category-add'
+- assertNotVisible:
+    id: 'budget-overall-card'
+- assertNotVisible:
+    id: 'budget-category-sum-warning'
+- tapOn:
+    id: 'budget-overall-set'
+- assertVisible:
+    id: 'budget-editor-sheet'
+- assertVisible: 'Overall budget'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*0'
+- assertVisible: 'Not enough history yet'
+- assertVisible: 'This amount applies from this month onward. Past months keep their own history.'
+- assertNotVisible: 'Use .*'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*100'
+- tapOn:
+    id: 'budget-editor-save'
+- assertVisible:
+    id: 'budgets-screen'
+- assertVisible: 'Budget saved.'
+- extendedWaitUntil:
+    notVisible: 'Budget saved.'
+    timeout: 5000
+- assertVisible:
+    id: 'budget-overall-card'
+- assertVisible: 'Rs.*150 over'
+- assertNotVisible:
+    id: 'budget-category-sum-warning'
+- scrollUntilVisible:
+    element:
+      id: 'budget-category-add'
+    direction: DOWN
+- tapOn:
+    id: 'budget-category-add'
+- assertVisible:
+    id: 'budget-category-sheet'
+- assertVisible: 'Choose a category'
+- tapOn:
+    id: 'budget-category-option-preset_expense_food_drink'
+- assertVisible:
+    id: 'budget-editor-sheet'
+- assertVisible: 'Food & Drink budget'
+- assertVisible: 'Not enough history yet'
+- assertNotVisible: 'Use .*'
+- assertNotVisible: 'Tight'
+- assertNotVisible: 'Usual for you'
+- assertNotVisible: 'Roomy'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*200'
+- tapOn:
+    id: 'budget-editor-save'
+- assertVisible:
+    id: 'budgets-screen'
+- assertVisible: 'Budget saved.'
+- extendedWaitUntil:
+    notVisible: 'Budget saved.'
+    timeout: 5000
+- scrollUntilVisible:
+    element:
+      text: 'Category budgets add up to Rs.*200, which is Rs.*100 more than your overall budget.'
+    direction: UP
+- assertVisible: 'Category budgets add up to Rs.*200, which is Rs.*100 more than your overall budget.'
+- scrollUntilVisible:
+    element:
+      id: 'budget-category-row-preset_expense_food_drink'
+    direction: DOWN
+- assertVisible: 'Rs.*250 of Rs.*200'
+- assertVisible: 'Rs.*50 over'
+- tapOn:
+    id: 'budget-category-row-preset_expense_food_drink'
+- assertVisible:
+    id: 'budget-editor-sheet'
+- assertVisible: 'Food & Drink budget'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*200'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*1,000'
+- tapOn:
+    id: 'budget-editor-save'
+- assertVisible:
+    id: 'budgets-screen'
+- assertVisible: 'Budget saved.'
+- extendedWaitUntil:
+    notVisible: 'Budget saved.'
+    timeout: 5000
+- scrollUntilVisible:
+    element:
+      id: 'budget-category-row-preset_expense_food_drink'
+    direction: DOWN
+- assertVisible: 'Rs.*250 of Rs.*1,000'
+- assertVisible: 'Rs.*750 left'
+- scrollUntilVisible:
+    element:
+      text: 'Category budgets add up to Rs.*1,000, which is Rs.*900 more than your overall budget.'
+    direction: UP
+- assertVisible: 'Category budgets add up to Rs.*1,000, which is Rs.*900 more than your overall budget.'
+- scrollUntilVisible:
+    element:
+      id: 'budget-overall-edit'
+    direction: UP
+- tapOn:
+    id: 'budget-overall-edit'
+- assertVisible:
+    id: 'budget-editor-sheet'
+- assertVisible: 'Overall budget'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*100'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- assertVisible:
+    id: 'budget-amount-display'
+    text: 'Rs.*1,000'
+- tapOn:
+    id: 'budget-editor-save'
+- assertVisible:
+    id: 'budgets-screen'
+- assertVisible: 'Budget saved.'
+- extendedWaitUntil:
+    notVisible: 'Budget saved.'
+    timeout: 5000
+- assertNotVisible:
+    id: 'budget-category-sum-warning'
+- scrollUntilVisible:
+    element:
+      id: 'budget-category-row-preset_expense_food_drink'
+    direction: DOWN
+- tapOn:
+    id: 'budget-category-row-preset_expense_food_drink'
+- assertVisible:
+    id: 'budget-editor-sheet'
+- assertVisible: 'Food & Drink budget'
+- assertVisible:
+    id: 'budget-editor-remove'
+- tapOn:
+    id: 'budget-editor-remove'
+- assertVisible: 'Remove this budget?'
+- assertVisible: 'It will stop applying from this month onward. Past months keep their history.'
+- tapOn:
+    text: '^Remove$'
+    below: 'It will stop applying from this month onward.*'
+- assertVisible:
+    id: 'budgets-screen'
+- assertVisible: 'Budget removed.'
+- extendedWaitUntil:
+    notVisible: 'Budget removed.'
+    timeout: 5000
+- assertNotVisible:
+    id: 'budget-category-row-preset_expense_food_drink'
+- assertNotVisible:
+    id: 'budget-category-sum-warning'
+- scrollUntilVisible:
+    element:
+      id: 'budget-overall-card'
+    direction: UP
+- assertVisible:
+    id: 'budget-overall-card'
+- assertVisible: 'Rs.*250 of Rs.*1,000'
+- assertVisible: 'Rs.*750 left'
+- tapOn:
+    id: 'budgets-segment-history'
+- assertVisible:
+    id: 'budget-history-scope-overall'
+- assertVisible: 'No complete months yet'
+- assertVisible: 'History appears after your first complete month with Pharsi.'
+- tapOn:
+    id: 'budgets-segment-this-month'
+- assertVisible:
+    id: 'budget-overall-card'

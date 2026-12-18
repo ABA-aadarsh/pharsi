@@ -203,6 +203,19 @@ export function evaluateBudgetAdvice(
   };
 }
 
+/**
+ * Live overall-editor warning excess for a proposed amount: null when there is
+ * no category sum, no positive proposal, or the sum does not exceed it.
+ */
+export function evaluateCategorySumWarning(
+  categorySumMinor: MinorUnits | null,
+  proposedAmountMinor: MinorUnits | null,
+): MinorUnits | null {
+  if (categorySumMinor === null || proposedAmountMinor === null) return null;
+  if (categorySumMinor <= proposedAmountMinor) return null;
+  return requireTotalMinor(categorySumMinor - proposedAmountMinor);
+}
+
 export function createBudgetService(deps: BaseServiceDeps): BudgetService {
   const runner = createServiceRunner(deps);
 

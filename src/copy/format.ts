@@ -93,6 +93,103 @@ export function noBudgetSpentText(spent: string): string {
   return formatCopy(en.today.month.noBudget, { spent });
 }
 
+/** `{spent} of {budget}` split into prefix, spent, and suffix (budget cards). */
+export function spentOfParts(
+  spent: string,
+  budget: string,
+): { readonly prefix: string; readonly spent: string; readonly suffix: string } {
+  const template = en.budgets.thisMonth.spentOf;
+  const rendered = formatCopy(template, { spent, budget });
+  const spentIndex = rendered.indexOf(spent);
+  if (spentIndex < 0) return { prefix: '', spent: rendered, suffix: '' };
+  return {
+    prefix: rendered.slice(0, spentIndex),
+    spent,
+    suffix: rendered.slice(spentIndex + spent.length),
+  };
+}
+
+/** `{amount} left` on a budget card. */
+export function budgetRemainingText(amount: string): string {
+  return formatCopy(en.budgets.thisMonth.remaining, { amount });
+}
+
+/** `{amount} over` on a budget card. */
+export function budgetOverText(amount: string): string {
+  return formatCopy(en.budgets.thisMonth.over, { amount });
+}
+
+/** This-month category sum warning with formatted amounts. */
+export function budgetCategorySumWarningText(sum: string, over: string): string {
+  return formatCopy(en.budgets.warning.categorySum, { sum, over });
+}
+
+/** Editor category sum warning with formatted amounts. */
+export function budgetEditorCategorySumWarningText(sum: string, over: string): string {
+  return formatCopy(en.budget.editor.categorySumWarning, { sum, over });
+}
+
+/** `{Category} budget` editor title. */
+export function budgetCategoryTitle(category: string): string {
+  return formatCopy(en.budget.categoryTitle, { category });
+}
+
+/** `Typical recorded spending: {median} a month.` */
+export function budgetTypicalText(median: string): string {
+  return formatCopy(en.budget.eval.typical, { median });
+}
+
+/** `Use {amount}` suggestion button label. */
+export function budgetUseTypicalText(amount: string): string {
+  return formatCopy(en.budget.eval.useTypical, { amount });
+}
+
+/** `Use typical amount {amount}` suggestion accessibility label. */
+export function budgetUseTypicalA11yLabel(amount: string): string {
+  return formatCopy(en.budget.eval.useTypicalA11y, { amount });
+}
+
+/** No-spending advice body with Overall or category variant. */
+export function budgetNoSpendingBody(overall: boolean, count: number): string {
+  const template = overall ? en.budget.eval.noSpendingBodyOverall : en.budget.eval.noSpendingBody;
+  return formatCopy(template, { count: String(count) });
+}
+
+/** Usual advice body with formatted median. */
+export function budgetUsualBody(median: string): string {
+  return formatCopy(en.budget.eval.usualBody, { median });
+}
+
+/** Tight advice body with positive whole percent and formatted median. */
+export function budgetTightBody(percent: number, median: string): string {
+  return formatCopy(en.budget.eval.tightBody, { percent: String(percent), median });
+}
+
+/** Roomy advice body with formatted cushion and formatted median. */
+export function budgetRoomyBody(cushion: string, median: string): string {
+  return formatCopy(en.budget.eval.roomyBody, { cushion, median });
+}
+
+/** `Spent {amount}` on a past month budget row. */
+export function budgetMonthSpentText(amount: string): string {
+  return formatCopy(en.budget.month.spent, { amount });
+}
+
+/** `Budget {amount}` on a past month budget row. */
+export function budgetMonthBudgetText(amount: string): string {
+  return formatCopy(en.budget.month.budget, { amount });
+}
+
+/** `Over by {amount}` on a past month budget row. */
+export function budgetMonthOverByText(amount: string): string {
+  return formatCopy(en.budget.month.overBy, { amount });
+}
+
+/** `{amount} under` on a past month budget row. */
+export function budgetMonthUnderByText(amount: string): string {
+  return formatCopy(en.budget.month.underBy, { amount });
+}
+
 /** Accessible label for an entry row: category, signed amount, optional note. */
 export function editEntryA11yLabel(
   categoryName: string,

@@ -77,12 +77,16 @@ describe('P5 placeholder routes', () => {
     mockBack.mockClear();
   });
 
-  it('renders the Budgets placeholder with header and empty state', async () => {
+  it('renders the Budgets screen with header, segments, and empty state', async () => {
     const first = await renderWithProviders(<BudgetsScreen />);
     expect(screen.getByTestId('budgets-screen')).toBeTruthy();
     expect(screen.getByText(en.budgets.title)).toBeTruthy();
-    expect(screen.getByText(en.budgets.empty.title)).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText(en.budgets.empty.title)).toBeTruthy();
+    });
     expect(screen.getByText(en.budgets.empty.body)).toBeTruthy();
+    expect(screen.getByTestId('budgets-segment-this-month')).toBeTruthy();
+    expect(screen.getByTestId('budgets-segment-history')).toBeTruthy();
     await first.unmount();
   });
 
