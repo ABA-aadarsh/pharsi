@@ -198,6 +198,9 @@ jobs:
           PHARSI_KEYSTORE_PASSWORD: ${{ secrets.PHARSI_KEYSTORE_PASSWORD }}
           PHARSI_KEY_ALIAS: ${{ secrets.PHARSI_KEY_ALIAS }}
           PHARSI_KEY_PASSWORD: ${{ secrets.PHARSI_KEY_PASSWORD }}
+          # Shadowed-E2E builds only need the phone ABI (no emulator smoke).
+          # With E2E enabled both the phone ABI and the emulator ABI are built.
+          PHARSI_RELEASE_ARCHS: ${{ vars.PHARSI_E2E_ENABLED == 'true' && 'arm64-v8a,x86_64' || 'arm64-v8a' }}
         run: |
           set -euo pipefail
           umask 077
@@ -209,12 +212,30 @@ jobs:
           VERSION="$(node -p "require('./app.json').expo.version")"
           npx expo prebuild --platform android --clean
           chmod +x android/gradlew
-          (cd android && ./gradlew assembleRelease --no-daemon --parallel -PreactNativeArchitectures=arm64-v8a,x86_64)
+          (cd android && ./gradlew assembleRelease --no-daemon --parallel "-PreactNativeArchitectures=${PHARSI_RELEASE_ARCHS}")
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/pharsi-${VERSION}.apk"
 
       - name: Verify release Android manifest
         run: node scripts/verify-android-manifest.mjs
+
+      - name: Generate SHA-256 checksum
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./app.json').expo.version")"
+          test -f "dist/pharsi-${VERSION}.apk"
+          (cd dist && sha256sum "pharsi-${VERSION}.apk" > "pharsi-${VERSION}.apk.sha256")
+          cat "dist/pharsi-${VERSION}.apk.sha256"
+
+      # Uploaded before the signature/version verification so a failed
+      # verification still leaves the built APK available for diagnosis.
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pharsi-release-apk
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Verify APK signature, version, and embedded JS bundle
         run: |
@@ -238,7 +259,8 @@ jobs:
           REPORT="$RUNNER_TEMP/apksigner-report.txt"
           "$APKSIGNER" verify --verbose --print-certs "$APK" > "$REPORT"
           cat "$REPORT"
-          signer_count="$(grep -Ec '^Signer #[0-9]+ certificate DN:' "$REPORT")"
+          signer_count="$(sed -nE 's/^Number of signers: *([0-9]+).*/\1/p' "$REPORT" | head -n1 || true)"
+          signer_count="${signer_count:-0}"
           if [ "$signer_count" -ne 1 ]; then
             echo "Expected exactly one signer, found ${signer_count}" >&2
             exit 1
@@ -247,13 +269,17 @@ jobs:
             echo "APK is signed with the Android debug certificate" >&2
             exit 1
           fi
-          SIGNER_SHA256="$(sed -nE 's/^Signer #1 certificate SHA-256 digest: *//p' "$REPORT")"
+          SIGNER_SHA256="$(sed -nE 's/^.*certificate SHA-256 digest: *//p' "$REPORT" | head -n1 || true)"
           if [ -z "$SIGNER_SHA256" ]; then
             echo "Could not read signer certificate SHA-256 digest" >&2
             exit 1
           fi
 
-          BADGING="$("$AAPT2" dump badging "$APK")"
+          if ! BADGING="$("$AAPT2" dump badging "$APK" 2>"$RUNNER_TEMP/aapt2.err")"; then
+            echo "aapt2 could not read the release APK ($AAPT2):" >&2
+            cat "$RUNNER_TEMP/aapt2.err" >&2
+            exit 1
+          fi
           PACKAGE_LINE="${BADGING%%$'\n'*}"
           printf '%s\n' "$PACKAGE_LINE"
           case "$PACKAGE_LINE" in
@@ -293,22 +319,6 @@ jobs:
             echo "- signer certificate SHA-256: \`${SIGNER_SHA256}\`"
             echo "- embedded JS bundle: \`assets/index.android.bundle\`"
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Generate SHA-256 checksum
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./app.json').expo.version")"
-          test -f "dist/pharsi-${VERSION}.apk"
-          (cd dist && sha256sum "pharsi-${VERSION}.apk" > "pharsi-${VERSION}.apk.sha256")
-          cat "dist/pharsi-${VERSION}.apk.sha256"
-
-      - name: Upload release APK artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pharsi-release-apk
-          path: dist/
-          retention-days: 14
-          if-no-files-found: error
 
       - name: Delete temporary release keystore
         if: always()
