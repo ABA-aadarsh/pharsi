@@ -26,7 +26,9 @@ npx expo prebuild --platform android --clean
 if [ -f android/gradlew ]; then
   chmod +x android/gradlew
 fi
-(cd android && ./gradlew assembleRelease --no-daemon)
+# Build only the emulator ABI for the throwaway E2E test APK. This keeps CI
+# native compilation bounded; the signed release build keeps all ABIs.
+(cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64)
 node scripts/verify-android-manifest.mjs
 
 APK_SOURCE="android/app/build/outputs/apk/release/app-release.apk"
