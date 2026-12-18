@@ -1,5 +1,7 @@
 import { evaluateBudgetAdvice, evaluateCategorySumWarning } from '@/services/budget-service';
+import { getCurrentBudgets } from '@/db/repositories/budgets-repo';
 import type { BudgetAdvice } from '@/domain/budgets';
+import { parseMonthKey } from '@/domain/dates';
 import type { MinorUnits } from '@/domain/money';
 import { IncidentCode } from '@/domain/errors';
 import {
@@ -901,5 +903,34 @@ describe('budget service (data, sql.js)', () => {
       code: IncidentCode.DB_QUERY_FAILED,
       operation: 'db.query',
     });
+  });
+
+  it('serves concurrent This month and editor reads after a write without overlapping transactions', async () => {
+    await onboard(env, '2030-01-15T10:00:00.000Z');
+    const setResult = await env.services.budgets.setBudget({
+      target: { scope: 'overall' },
+      amountMinor: 50_000,
+    });
+    if (!setResult.ok) throw new Error('expected budget set');
+
+    const [monthResult, editorResult] = await Promise.all([
+      env.services.budgets.getThisMonthView({ source: 'budgets' }),
+      env.services.budgets.getBudgetEditorView({ target: { scope: 'overall' } }),
+    ]);
+    if (!monthResult.ok) throw new Error('expected This month view');
+    if (!editorResult.ok) throw new Error('expected editor view');
+    expect(monthResult.value.overall?.budget).toBe(50_000);
+    expect(editorResult.value.currentAmountMinor).toBe(50_000);
+
+    const month = parseMonthKey(203001);
+    if (month === null) throw new Error('expected month key');
+    const [first, second] = await Promise.all([
+      getCurrentBudgets(env.db, { currentMonth: month }),
+      getCurrentBudgets(env.db, { currentMonth: month }),
+    ]);
+    if (!first.ok) throw new Error('expected first concurrent budget read');
+    if (!second.ok) throw new Error('expected second concurrent budget read');
+    expect(first.value.overall).toBe(50_000);
+    expect(second.value.overall).toBe(50_000);
   });
 });

@@ -376,45 +376,47 @@ export async function getCurrentBudgets(
   if (currentMonth === null) {
     return err(validationError('input_invalid', { field: 'currentMonth' }));
   }
-  return runQuery('budgets.current', async () =>
-    db.transaction(async (tx): Promise<DbResult<CurrentBudgetsView>> => {
-      const overallRow = await latestEffectiveRow(tx, 'overall', currentMonth);
-      const overall = overallRow === undefined ? null : mapBudgetVersionRow(overallRow).amountMinor;
+  return runQuery('budgets.current', async () => {
+    // Read-only, so this deliberately avoids a BEGIN/COMMIT transaction on the
+    // single async SQLite connection. Multiple screen queries can run together
+    // after an invalidation; overlapping transactions on one connection are not
+    // allowed (SQLite cannot nest BEGIN), while each awaited read is consistent.
+    const overallRow = await latestEffectiveRow(db, 'overall', currentMonth);
+    const overall = overallRow === undefined ? null : mapBudgetVersionRow(overallRow).amountMinor;
 
-      const activeCategories = (
-        await tx
-          .select()
-          .from(categories)
-          .where(and(eq(categories.kind, 'expense'), eq(categories.isArchived, false)))
-          .orderBy(asc(categories.sortOrder), asc(categories.nameKey), asc(categories.id))
-          .all()
-      ).map(mapCategoryRow);
+    const activeCategories = (
+      await db
+        .select()
+        .from(categories)
+        .where(and(eq(categories.kind, 'expense'), eq(categories.isArchived, false)))
+        .orderBy(asc(categories.sortOrder), asc(categories.nameKey), asc(categories.id))
+        .all()
+    ).map(mapCategoryRow);
 
-      const categoryBudgets: CurrentBudgetCategoryRow[] = [];
-      let sum = 0;
-      for (const category of activeCategories) {
-        const row = await latestEffectiveRow(tx, category.id, currentMonth);
-        if (row === undefined) continue;
-        const version = mapBudgetVersionRow(row);
-        if (version.amountMinor === null) continue;
-        const amount = version.amountMinor;
-        categoryBudgets.push({ category, amountMinor: amount });
-        sum += amount;
-      }
-      const categorySum = requireTotalMinorUnits(sum);
-      let categorySumOverBy: MinorUnits | null = null;
-      if (overall !== null && sum > overall) {
-        categorySumOverBy = requireMinorUnits(sum - overall);
-      }
-      return ok({
-        monthKey: currentMonth,
-        overall,
-        categoryBudgets,
-        categorySum,
-        categorySumOverBy,
-      });
-    }),
-  );
+    const categoryBudgets: CurrentBudgetCategoryRow[] = [];
+    let sum = 0;
+    for (const category of activeCategories) {
+      const row = await latestEffectiveRow(db, category.id, currentMonth);
+      if (row === undefined) continue;
+      const version = mapBudgetVersionRow(row);
+      if (version.amountMinor === null) continue;
+      const amount = version.amountMinor;
+      categoryBudgets.push({ category, amountMinor: amount });
+      sum += amount;
+    }
+    const categorySum = requireTotalMinorUnits(sum);
+    let categorySumOverBy: MinorUnits | null = null;
+    if (overall !== null && sum > overall) {
+      categorySumOverBy = requireMinorUnits(sum - overall);
+    }
+    return ok({
+      monthKey: currentMonth,
+      overall,
+      categoryBudgets,
+      categorySum,
+      categorySumOverBy,
+    });
+  });
 }
 
 export async function listBudgetHistoryScopes(
@@ -473,68 +475,68 @@ export async function getBudgetHistoryRows(
   if (!isValidLocalDate(input.todayDate)) {
     return err(validationError('date_invalid', { field: 'todayDate' }));
   }
-  return runQuery('budgets.historyRows', async () =>
-    db.transaction(async (tx): Promise<DbResult<BudgetHistoryRows>> => {
-      let categoriesList: Category[] = [];
+  return runQuery('budgets.historyRows', async () => {
+    // Read-only: avoid a transaction so concurrent screen queries on the one
+    // async SQLite connection cannot overlap BEGIN statements.
+    let categoriesList: Category[] = [];
+    if (input.target.scope === 'category') {
+      const categoryRow = await db
+        .select()
+        .from(categories)
+        .where(eq(categories.id, input.target.categoryId))
+        .get();
+      if (categoryRow !== undefined) {
+        categoriesList = [mapCategoryRow(categoryRow)];
+      }
+    }
+    const historyStartResult = scopeHistoryStartOn(
+      input.target,
+      input.trackingStartedOn,
+      categoriesList,
+    );
+    if (!historyStartResult.ok) return historyStartResult;
+    const historyStartOn = historyStartResult.value;
+    const completeMonths = completeTrackedMonths(input.todayDate, historyStartOn, HISTORY_MONTHS);
+
+    const targetKey = targetKeyOf(input.target);
+    const versions = (
+      await db.select().from(budgetVersions).where(eq(budgetVersions.targetKey, targetKey)).all()
+    ).map(mapBudgetVersionRow);
+
+    let entryRows: (typeof entries.$inferSelect)[] = [];
+    if (completeMonths.length > 0) {
+      const newest = completeMonths[0];
+      const oldest = completeMonths[completeMonths.length - 1];
+      if (newest === undefined || oldest === undefined) {
+        throw new RangeError('Could not determine budget history month range');
+      }
+      const fromDate = monthStartDate(oldest);
+      const toDate = monthEndDate(newest);
+      const conditions: SQL[] = [
+        eq(entries.kind, 'expense'),
+        sql`${entries.occurredOn} >= ${fromDate}`,
+        sql`${entries.occurredOn} <= ${toDate}`,
+      ];
       if (input.target.scope === 'category') {
-        const categoryRow = await tx
-          .select()
-          .from(categories)
-          .where(eq(categories.id, input.target.categoryId))
-          .get();
-        if (categoryRow !== undefined) {
-          categoriesList = [mapCategoryRow(categoryRow)];
-        }
+        conditions.push(eq(entries.categoryId, input.target.categoryId));
       }
-      const historyStartResult = scopeHistoryStartOn(
-        input.target,
-        input.trackingStartedOn,
-        categoriesList,
-      );
-      if (!historyStartResult.ok) return historyStartResult;
-      const historyStartOn = historyStartResult.value;
-      const completeMonths = completeTrackedMonths(input.todayDate, historyStartOn, HISTORY_MONTHS);
-
-      const targetKey = targetKeyOf(input.target);
-      const versions = (
-        await tx.select().from(budgetVersions).where(eq(budgetVersions.targetKey, targetKey)).all()
-      ).map(mapBudgetVersionRow);
-
-      let entryRows: (typeof entries.$inferSelect)[] = [];
-      if (completeMonths.length > 0) {
-        const newest = completeMonths[0];
-        const oldest = completeMonths[completeMonths.length - 1];
-        if (newest === undefined || oldest === undefined) {
-          throw new RangeError('Could not determine budget history month range');
-        }
-        const fromDate = monthStartDate(oldest);
-        const toDate = monthEndDate(newest);
-        const conditions: SQL[] = [
-          eq(entries.kind, 'expense'),
-          sql`${entries.occurredOn} >= ${fromDate}`,
-          sql`${entries.occurredOn} <= ${toDate}`,
-        ];
-        if (input.target.scope === 'category') {
-          conditions.push(eq(entries.categoryId, input.target.categoryId));
-        }
-        entryRows = await tx
-          .select()
-          .from(entries)
-          .where(and(...conditions))
-          .orderBy(asc(entries.occurredOn), asc(entries.createdAt), asc(entries.id))
-          .all();
-      }
-      const entryList = entryRows.map(mapEntryRow);
-      const result = buildBudgetHistoryRows({
-        target: input.target,
-        entries: entryList,
-        categories: categoriesList,
-        versions,
-        trackingStartedOn: input.trackingStartedOn,
-        todayDate: input.todayDate,
-      });
-      if (!result.ok) return result;
-      return ok(result.value);
-    }),
-  );
+      entryRows = await db
+        .select()
+        .from(entries)
+        .where(and(...conditions))
+        .orderBy(asc(entries.occurredOn), asc(entries.createdAt), asc(entries.id))
+        .all();
+    }
+    const entryList = entryRows.map(mapEntryRow);
+    const result = buildBudgetHistoryRows({
+      target: input.target,
+      entries: entryList,
+      categories: categoriesList,
+      versions,
+      trackingStartedOn: input.trackingStartedOn,
+      todayDate: input.todayDate,
+    });
+    if (!result.ok) return result;
+    return ok(result.value);
+  });
 }
