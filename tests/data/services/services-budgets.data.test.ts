@@ -82,6 +82,7 @@ describe('budget service (data, sql.js)', () => {
     expect(result.value).toMatchObject({
       localDate: '2030-01-01',
       monthKey: 203001,
+      overallSpent: 0,
       overall: null,
       categoryRows: [],
       categorySum: 0,
@@ -128,6 +129,7 @@ describe('budget service (data, sql.js)', () => {
 
     const view = await env.services.budgets.getThisMonthView();
     if (!view.ok) throw new Error('expected this month view');
+    expect(view.value.overallSpent).toBe(30_000);
     expect(view.value.overall).toEqual({
       category: null,
       spent: 30_000,

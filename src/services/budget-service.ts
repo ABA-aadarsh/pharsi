@@ -77,6 +77,8 @@ export interface CategoryBudgetRow extends BudgetProgressFields {
 export interface ThisMonthBudgetsView {
   readonly localDate: LocalDate;
   readonly monthKey: MonthKey;
+  /** Overall expense total for the current month, even when no overall budget exists. */
+  readonly overallSpent: MinorUnits;
   readonly overall: OverallBudgetRow | null;
   readonly categoryRows: readonly CategoryBudgetRow[];
   readonly categorySum: MinorUnits;
@@ -258,6 +260,7 @@ export function createBudgetService(deps: BaseServiceDeps): BudgetService {
         return ok({
           localDate: snapshot.localDate,
           monthKey: snapshot.monthKey,
+          overallSpent,
           overall,
           categoryRows,
           categorySum: currentBudgets.categorySum,

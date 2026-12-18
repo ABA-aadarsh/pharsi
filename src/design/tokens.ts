@@ -357,3 +357,12 @@ export const layout = {
   secondaryButtonMinHeight: 52,
   smallTonalButtonMinHeight: 48,
 } as const;
+
+/** Light-mode hero card shadow (UX §4.3). Dark mode uses borders only. */
+export const elevation = {
+  heroShadowColor: '#17325E',
+  heroShadowOpacity: 0.08,
+  heroShadowRadius: 16,
+  heroShadowOffsetY: 6,
+  heroShadowElevation: 2,
+} as const;

@@ -272,6 +272,22 @@ export function localDateTimeLabel(instant: Date, timeZone: string): string {
 }
 
 /**
+ * 12-hour clock label for a local hour/minute pair, for example `9:00 PM` or
+ * `12:00 AM`. Used for reminder times that are stored as hour/minute integers.
+ */
+export function clockTimeLabel(hour: number, minute: number): string {
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+    throw new RangeError('clockTimeLabel expects an hour from 0 to 23');
+  }
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) {
+    throw new RangeError('clockTimeLabel expects a minute from 0 to 59');
+  }
+  const dayPeriod = hour < 12 ? 'AM' : 'PM';
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${String(hour12)}:${String(minute).padStart(2, '0')} ${dayPeriod}`;
+}
+
+/**
  * Local calendar days between a UTC timestamp and `now`, clamped to at least
  * zero for future timestamps caused by clock skew.
  */

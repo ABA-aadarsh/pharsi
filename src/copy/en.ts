@@ -1,9 +1,9 @@
 /**
- * Typed English copy deck (copy deck spec §1, §2, §3).
+ * Typed English copy deck (copy deck spec §1-§12).
  *
  * Every user-facing string lives here; components must not hard-code prose.
- * Placeholders use `{name}` and are filled by typed helpers. More sections
- * are added by later phases exactly as listed in the copy deck.
+ * Placeholders use `{name}` and are filled by typed helpers in
+ * `src/copy/format.ts` or `formatCopy`.
  */
 import type { IncidentCode } from '@/domain/errors';
 
@@ -45,18 +45,401 @@ export const en = {
       addExpense: 'Add expense',
       addIncome: 'Add income',
     },
+    summary: {
+      spentToday: 'Spent today',
+      receivedToday: 'Received today',
+    },
+    month: {
+      title: 'This month',
+      overallLabel: 'Overall budget',
+      spentOfBudget: '{spent} of {budget} spent',
+      remaining: '{amount} left',
+      over: '{amount} over budget',
+      noBudget: '{spent} spent',
+      setBudget: 'Set a monthly budget',
+    },
+    entries: {
+      title: "Today's records",
+    },
+    checkin: {
+      title: "Let's close out today.",
+      empty:
+        'Nothing logged yet. Add anything you spent today, or finish if there is nothing to add.',
+      some: '{count} logged today. Anything else?',
+      addExpense: 'Add expense',
+      addIncome: 'Add income',
+      done: 'Done for today',
+      doneToast: "Today's review is done.",
+    },
+    addRecordA11y: 'Add record',
   },
-  incident: {
-    unknownTitle: 'Something went wrong',
-    unknownBody: 'Pharsi recorded the problem in Diagnostics.',
-    codeLine: 'Code {code} · Ref {ref}',
-    details: 'Details',
+  add: {
+    title: {
+      newExpense: 'Add expense',
+      newIncome: 'Add income',
+      editExpense: 'Edit expense',
+      editIncome: 'Edit income',
+    },
+    kindExpenseA11y: 'Expense kind',
+    kindIncomeA11y: 'Income kind',
+    amountA11y: 'Amount',
+    closeA11y: 'Close',
+    delete: 'Delete',
+    chooseCategory: 'Choose a category.',
+    notePlaceholder: 'Add a note (optional)',
+    noteA11y: 'Note',
+    dateLabel: 'Date',
+    dateToday: 'Today',
+    dateYesterday: 'Yesterday',
+    datePick: 'Pick date',
+    archivedTag: 'Archived',
+    saveExpense: 'Save expense',
+    saveIncome: 'Save income',
+    saveChanges: 'Save changes',
+    decimalA11y: 'Decimal point',
+    backspaceA11y: 'Backspace',
+  },
+  edit: {
+    notFound: 'This record no longer exists.',
+  },
+  entry: {
+    delete: {
+      title: 'Delete this record?',
+      body: 'This cannot be undone.',
+      confirm: 'Delete',
+    },
+    expenseSavedToast: 'Expense saved.',
+    incomeSavedToast: 'Income saved.',
+    changesSavedToast: 'Changes saved.',
+    deletedToast: 'Record deleted.',
+  },
+  history: {
+    title: 'History',
+    prevMonthA11y: 'Previous month',
+    nextMonthA11y: 'Next month',
+    summary: {
+      spent: 'Spent',
+      received: 'Received',
+    },
+    filter: {
+      allTypes: 'All types',
+      expenses: 'Expenses',
+      income: 'Income',
+      allCategories: 'All categories',
+    },
+    empty: {
+      title: 'No records this month',
+      body: 'Records you add will appear here.',
+    },
+    filteredEmpty: 'Nothing matches these filters.',
+    clearFilters: 'Clear filters',
+  },
+  budgets: {
+    title: 'Budgets',
+    segment: {
+      thisMonth: 'This month',
+      history: 'History',
+    },
+    warning: {
+      categorySum:
+        'Category budgets add up to {sum}, which is {over} more than your overall budget.',
+    },
+    overall: {
+      label: 'Overall budget',
+      none: 'No overall budget yet. Set one to see how the month is tracking.',
+      set: 'Set overall budget',
+      editA11y: 'Edit overall budget',
+    },
+    categories: {
+      title: 'Category budgets',
+    },
+    category: {
+      add: 'Add category budget',
+      allSet: 'Every active expense category has a budget.',
+    },
+    empty: {
+      title: 'No budgets yet',
+      body: 'Set a monthly limit for the whole month or for a category. Pharsi will compare it with your history as it builds up.',
+    },
+    savedToast: 'Budget saved.',
+    removedToast: 'Budget removed.',
+    thisMonth: {
+      remaining: '{amount} left',
+      over: '{amount} over',
+      spentOf: '{spent} of {budget}',
+    },
+    categoryPicker: {
+      title: 'Choose a category',
+    },
+    history: {
+      scopeOverall: 'Overall',
+      empty: {
+        title: 'No complete months yet',
+        body: 'History appears after your first complete month with Pharsi.',
+      },
+      sixMonthNote: 'Showing the last six complete months.',
+    },
+  },
+  budget: {
+    overallTitle: 'Overall budget',
+    categoryTitle: '{category} budget',
+    amountA11y: 'Monthly budget amount',
+    editor: {
+      recurringNote:
+        'This amount applies from this month onward. Past months keep their own history.',
+      save: 'Save budget',
+      remove: 'Remove budget',
+      categorySumWarning:
+        'Category budgets add up to {sum}, which is {over} more than this overall budget.',
+    },
+    remove: {
+      title: 'Remove this budget?',
+      body: 'It will stop applying from this month onward. Past months keep their history.',
+      confirm: 'Remove',
+    },
+    eval: {
+      insufficientTitle: 'Not enough history yet',
+      insufficientBody:
+        'Pharsi needs at least two complete months after setup before it can compare a budget with your spending. You can still set any amount.',
+      earlyCaption: 'Early estimate based on 2 complete months.',
+      fullCaption: 'Based on your last 3 complete months.',
+      typical: 'Typical recorded spending: {median} a month.',
+      useTypical: 'Use {amount}',
+      enterAmount: 'Enter an amount to see how it compares.',
+      noSpendingTitle: 'No recorded spending',
+      noSpendingBody: 'No spending was recorded in the last {count} complete months.',
+      noSpendingBodyOverall: 'No expenses were recorded in the last {count} complete months.',
+      usualTitle: 'Usual for you',
+      usualBody: 'Close to your typical recorded month of {median}.',
+      tightTitle: 'Tight',
+      tightBody:
+        'About {percent}% below your typical recorded month of {median}. That is the cut from a typical month.',
+      roomyTitle: 'Roomy',
+      roomyBody: '{cushion} above your typical recorded month of {median}.',
+      useTypicalA11y: 'Use typical amount {amount}',
+    },
+    month: {
+      spent: 'Spent {amount}',
+      budget: 'Budget {amount}',
+      noBudget: 'No budget',
+      overBy: 'Over by {amount}',
+      underBy: '{amount} under',
+      onBudget: 'On budget',
+    },
+  },
+  settings: {
+    title: 'Settings',
+    section: {
+      reminders: 'Reminders',
+      appearance: 'Appearance',
+      categories: 'Categories',
+      data: 'Data',
+      about: 'About',
+    },
+    reminder: {
+      toggle: 'Daily check-in',
+      off: 'Off.',
+      on: 'Every day at {time}.',
+      pausedPermission: 'Paused. Notifications are blocked in Android settings.',
+      pausedSchedule: 'Paused. The reminder is not scheduled.',
+      openSettings: 'Open Android settings',
+      tryAgain: 'Try again',
+      timeLabel: 'Reminder time',
+      permissionWarning: 'Notifications are blocked, so the daily check-in cannot appear.',
+      scheduleWarning: 'Pharsi could not confirm the reminder is scheduled.',
+    },
+    theme: {
+      label: 'Theme',
+      system: 'System',
+      light: 'Light',
+      dark: 'Dark',
+    },
+    categories: {
+      subtitle: 'Manage expense and income categories.',
+    },
+    backup: {
+      rowTitle: 'Backup & restore',
+      recent: 'Last backup: {age}.',
+      never: 'Never backed up. Back up your data.',
+      stale: 'Last backup: {age}. Back up your data.',
+    },
+    diagnostics: {
+      rowTitle: 'Diagnostics',
+      subtitle: 'Incident log and diagnostics export.',
+    },
+    about: {
+      tagline: 'Private, offline money journal.',
+    },
+  },
+  categories: {
+    title: 'Categories',
+    add: 'Add category',
+    archivedLabel: 'Archived ({count})',
+    archivedNote: 'Archived categories stay on past records but cannot be chosen for new ones.',
+    editor: {
+      titleNew: 'New category',
+      titleEdit: 'Edit category',
+      nameLabel: 'Name',
+      namePlaceholder: 'Category name',
+      previewPlaceholder: 'Category name',
+      iconLabel: 'Icon',
+      colourLabel: 'Colour',
+      save: 'Save category',
+      archive: 'Archive category',
+      restore: 'Restore category',
+      delete: 'Delete permanently',
+      lastActiveHelper: 'Keep at least one active {kind} category.',
+      archivedNote:
+        'Archived categories stay on past records. Restoring makes this category selectable again.',
+      deleteNote: 'This category has never been used and can be deleted permanently.',
+      restoreA11y: 'Restore {name}',
+    },
+    nameRequired: 'Enter a category name.',
+    nameTooLong: 'Use 30 characters or fewer.',
+    nameInUse: 'You already have an active category with this name.',
+    archive: {
+      title: 'Archive {name}?',
+      body: 'Past records keep this category. New records cannot choose it, and any budget for it stops from this month onward.',
+      confirm: 'Archive',
+    },
+    delete: {
+      title: 'Delete {name} permanently?',
+      body: 'This cannot be undone.',
+      confirm: 'Delete',
+    },
+    savedNewToast: 'Category added.',
+    savedEditToast: 'Category updated.',
+    archivedToast: 'Category archived.',
+    restoredToast: 'Category restored.',
+    deletedToast: 'Category deleted.',
+  },
+  backup: {
+    title: 'Backup & restore',
+    body: 'Create a readable JSON file with all your records, categories, budgets, and settings. Keep it somewhere safe.',
+    last: {
+      never: 'Never backed up.',
+      recent: 'Last backup: {age}.',
+      stale: 'Last backup: {age}.',
+      fileName: 'File: {fileName}',
+    },
+    staleNotice: 'Back up your data to keep your history safe.',
+    now: 'Back up now',
+    saving: 'Saving backup…',
+    savedToast: 'Backup saved.',
+    readableWarning:
+      'Backups are readable JSON without a password. Anyone who can open the file can read your finances.',
+  },
+  restore: {
+    title: 'Restore',
+    body: 'Replace everything on this phone with the contents of a Pharsi backup file.',
+    chooseFile: 'Choose backup file',
+    preview: {
+      title: 'Restore this backup?',
+      exported: 'Exported',
+      appVersion: 'App version',
+      records: 'Records',
+      recordCount: '{count} record',
+      recordsCount: '{count} records',
+      dateRange: 'Date range',
+      noRecords: 'No records',
+      categories: 'Categories',
+      trackingStarted: 'Tracking started',
+      warning: 'This replaces all current data on this phone.',
+      backupFirst: 'Back up current data first',
+      confirm: 'Replace all data',
+    },
+    applying: 'Restoring your backup…',
+    restoredToast: 'Backup restored.',
+    closeA11y: 'Close restore preview',
+  },
+  csv: {
+    title: 'Export for spreadsheets',
+    body: 'Download a CSV of all expense and income records. CSV files are for spreadsheets and cannot be restored in Pharsi.',
+    export: 'Export CSV',
+    exporting: 'Exporting CSV…',
+    exportedToast: 'CSV exported.',
   },
   diagnostics: {
+    title: 'Diagnostics',
+    intro:
+      'Export a technical report to share with someone helping you fix a problem. It contains incident and operation logs, app and Android details, and no amounts, notes, categories, or records.',
+    export: 'Export diagnostics',
+    exporting: 'Saving diagnostics…',
+    exportedToast: 'Diagnostics exported.',
     logDegraded:
       'Some incidents from this session could not be saved to the log. They are included if you export diagnostics now.',
     logReadDegraded:
       'Part of the stored diagnostic log could not be read. The report includes what is available.',
+    incidents: {
+      title: 'Incidents',
+      empty: 'No incidents recorded.',
+      latestOnly: 'Showing the latest 50 incidents. Export diagnostics for the full recent log.',
+    },
+  },
+  incident: {
+    title: 'Incident details',
+    field: {
+      id: 'Incident ID',
+      operation: 'Operation',
+      time: 'Time',
+      summary: 'What happened',
+    },
+    stepsTitle: 'Steps',
+    privacyNote: 'Diagnostic details never include amounts, notes, categories, or records.',
+    openDiagnostics: 'Open Diagnostics',
+    unavailable:
+      'These details are no longer available. Stored incidents are listed in Diagnostics.',
+    unknownTitle: 'Something went wrong',
+    unknownBody: 'Pharsi recorded the problem in Diagnostics.',
+    codeLine: 'Code {code} · Ref {ref}',
+    trace: {
+      empty: 'No step details were recorded.',
+    },
+    details: 'Details',
+  },
+  recovery: {
+    title: "Pharsi couldn't open your data",
+    body: 'Your data file was not deleted. Restore from a backup if you have one, or export diagnostics so someone can help.',
+    restore: 'Restore from backup',
+    exportDiagnostics: 'Export diagnostics',
+    tryAgain: 'Try again',
+  },
+  errorFallback: {
+    title: 'Pharsi hit a snag',
+    body: 'Something unexpected went wrong. The details were saved in Diagnostics.',
+    openDiagnostics: 'Open Diagnostics',
+  },
+  globalError: {
+    title: 'Something went wrong',
+    body: 'Pharsi recorded the problem. You can export it from Settings, Diagnostics.',
+  },
+  errorState: {
+    title: "Couldn't load this screen",
+    body: 'Something went wrong while reading your data. Try again, or check Diagnostics if it keeps happening.',
+    detailsA11y: 'Details for {code}',
+  },
+  a11y: {
+    tab: {
+      today: 'Today tab',
+      history: 'History tab',
+      add: 'Add record',
+      budgets: 'Budgets tab',
+      settings: 'Settings tab',
+    },
+    close: 'Close',
+    back: 'Go back',
+    more: 'More options',
+    editEntry: 'Edit {category}, {amount}{notePart}',
+    entryNotePart: ', note: {note}',
+    mascot: {
+      wave: 'Pharsi the pumpkin waving hello',
+      peek: 'Pharsi the pumpkin peeking over an edge',
+      listen: 'Pharsi the pumpkin listening with a notebook',
+      thinking: 'Pharsi the pumpkin thinking about a budget',
+      backup: 'Pharsi the pumpkin hugging a backup folder',
+      oops: 'Pharsi the pumpkin ready to help fix a problem',
+      saved: 'Pharsi the pumpkin smiling',
+    },
   },
   notifications: {
     channelName: 'Daily check-in',

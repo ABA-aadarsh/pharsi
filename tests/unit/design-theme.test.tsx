@@ -1,8 +1,24 @@
 import { render, screen } from '@testing-library/react-native';
-import RootGatePlaceholder from '../../app/index';
-import { en } from '@/copy/en';
-import { darkTheme, lightTheme, resolveThemeName, ThemeProvider } from '@/design/theme';
+import { Text } from 'react-native';
+import {
+  darkTheme,
+  lightTheme,
+  resolveThemeName,
+  ThemeProvider,
+  useTheme,
+  useTypography,
+} from '@/design/theme';
 import { darkColors, lightColors } from '@/design/tokens';
+
+function ThemeProbe() {
+  const theme = useTheme();
+  const type = useTypography();
+  return (
+    <Text testID="theme-probe" style={type.body}>
+      {theme.name}
+    </Text>
+  );
+}
 
 describe('theme and root gate foundation', () => {
   it('resolves system preference to the OS scheme and defaults unknown to light', () => {
@@ -26,22 +42,34 @@ describe('theme and root gate foundation', () => {
     expect(darkTheme.navigation.colors.text).toBe(darkColors.textPrimary);
   });
 
-  it('renders the placeholder gate in light and dark themes', async () => {
+  it('renders a themed probe in light and dark themes with Manrope typography', async () => {
     const lightRender = await render(
       <ThemeProvider preference="light">
-        <RootGatePlaceholder />
+        <ThemeProbe />
       </ThemeProvider>,
     );
-    expect(screen.getByText(en.common.appName)).toBeTruthy();
-    expect(screen.getByTestId('root-gate')).toBeTruthy();
+    expect(screen.getByTestId('theme-probe').props.children).toBe('light');
+    expect(screen.getByTestId('theme-probe')).toHaveStyle({ fontFamily: 'Manrope_400Regular' });
     await lightRender.unmount();
 
     await render(
       <ThemeProvider preference="dark">
-        <RootGatePlaceholder />
+        <ThemeProbe />
       </ThemeProvider>,
     );
-    expect(screen.getByText(en.today.empty.title)).toBeTruthy();
-    expect(screen.getByTestId('root-gate')).toBeTruthy();
+    expect(screen.getByTestId('theme-probe').props.children).toBe('dark');
+  });
+
+  it('falls back to the system font without Manrope families when fonts failed', async () => {
+    await render(
+      <ThemeProvider preference="light" fontsLoaded={false}>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+    const probe = screen.getByTestId('theme-probe');
+    expect(probe.props.children).toBe('light');
+    expect(probe.props.style).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ fontFamily: 'Manrope_400Regular' })]),
+    );
   });
 });
