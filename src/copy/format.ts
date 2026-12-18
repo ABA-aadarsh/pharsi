@@ -4,7 +4,13 @@
  */
 import { en, formatCopy } from '@/copy/en';
 import type { CategoryKind, IconKey } from '@/domain/categories';
-import { ageLabel, clockTimeLabel, isBackupStale } from '@/domain/dates';
+import {
+  ageLabel,
+  clockTimeLabel,
+  formatLocalDateLabel,
+  isBackupStale,
+  type LocalDate,
+} from '@/domain/dates';
 
 /** `1 record` / `{count} records`. */
 export function formatRecordCount(count: number): string {
@@ -53,6 +59,27 @@ export function settingsBackupSubtitle(ageDays: number | null): string {
   const age = backupAgeText(ageDays);
   if (isBackupStale(ageDays)) return formatCopy(en.settings.backup.stale, { age });
   return formatCopy(en.settings.backup.recent, { age });
+}
+
+/** Backup screen last-backup line: never/recent/stale (copy deck §9). */
+export function backupLastLineText(ageDays: number | null): string {
+  if (ageDays === null) return en.backup.last.never;
+  const age = backupAgeText(ageDays);
+  const template = isBackupStale(ageDays) ? en.backup.last.stale : en.backup.last.recent;
+  return formatCopy(template, { age });
+}
+
+/** `File: {fileName}` caption under the last-backup line. */
+export function backupFileNameCaption(fileName: string): string {
+  return formatCopy(en.backup.last.fileName, { fileName });
+}
+
+/** Restore preview date range: `d MMM yyyy – d MMM yyyy` or `No records`. */
+export function restoreDateRangeText(
+  range: { readonly min: LocalDate; readonly max: LocalDate } | null,
+): string {
+  if (range === null) return en.restore.preview.noRecords;
+  return `${formatLocalDateLabel(range.min)} – ${formatLocalDateLabel(range.max)}`;
 }
 
 /** `{count} logged today. Anything else?` (Today check-in mode). */

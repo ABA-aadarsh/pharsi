@@ -36,7 +36,18 @@ export interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-export function ToastProvider({ children }: { readonly children: ReactNode }) {
+export interface ToastProviderProps {
+  readonly children: ReactNode;
+  /** Controlled one-shot toast; each new id replaces and shows the current toast. */
+  readonly externalToast?: ToastSignal | null;
+}
+
+export interface ToastSignal {
+  readonly id: number;
+  readonly input: ToastInput;
+}
+
+export function ToastProvider({ children, externalToast = null }: ToastProviderProps) {
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<ToastState | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -73,6 +84,11 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
     },
     [clearTimer],
   );
+
+  useEffect(() => {
+    if (externalToast === null) return;
+    showToast(externalToast.input);
+  }, [externalToast, showToast]);
 
   const value = useMemo<ToastContextValue>(
     () => ({ toast, showToast, hideToast }),

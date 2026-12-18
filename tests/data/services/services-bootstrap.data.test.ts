@@ -17,9 +17,14 @@ import {
 } from '@/platform/contracts';
 import { bootstrapApp, createAppBootstrapper, createServices } from '@/services/app-bootstrap';
 import {
+  createFakeAppInfo,
   createFakeClock,
+  createFakeFileExporter,
+  createFakeFilePicker,
   createFakeIdGenerator,
   createFakeNotificationScheduler,
+  createFakeSqliteOpener,
+  createMemoryFileStore,
   type FakeClock,
   type FakeNotificationScheduler,
 } from '@/testing/platform-fakes';
@@ -200,6 +205,10 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
       ids,
       logger,
       notifications,
+      fileExporter: createFakeFileExporter(),
+      filePicker: createFakeFilePicker(),
+      fileStore: createMemoryFileStore(),
+      appInfo: createFakeAppInfo(),
     };
   });
 
@@ -233,6 +242,11 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
     expect(typeof app.categories.listCategories).toBe('function');
     expect(typeof app.budgets.getThisMonthView).toBe('function');
     expect(typeof app.reminders.reconcileReminder).toBe('function');
+    expect(typeof app.backup.exportBackup).toBe('function');
+    expect(typeof app.csv.exportCsv).toBe('function');
+    expect(typeof app.restore.applyRestore).toBe('function');
+    const recoveryRestore = createAppBootstrapper(deps).createRecoveryRestore();
+    expect(typeof recoveryRestore.pickAndValidateBackup).toBe('function');
 
     const categories = await app.categories.listCategories();
     if (!categories.ok) throw new Error('expected seeded categories');
@@ -247,6 +261,11 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
       ids,
       logger,
       notifications,
+      fileExporter: createFakeFileExporter(),
+      filePicker: createFakeFilePicker(),
+      fileStore: createMemoryFileStore(),
+      opener: createFakeSqliteOpener(),
+      appInfo: createFakeAppInfo(),
     });
     const aliasCategories = await aliasContainer.categories.listCategories();
     if (!aliasCategories.ok) throw new Error('expected alias container categories');

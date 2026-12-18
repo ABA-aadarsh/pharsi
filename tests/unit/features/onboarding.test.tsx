@@ -3,12 +3,18 @@ import * as mockReactNative from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { en } from '@/copy/en';
 import { getIncidentPresenter } from '@/copy/presenters';
+import { useTheme } from '@/design/theme';
 import { IncidentCode, cancelled, validationError } from '@/domain/errors';
 import { err, ok } from '@/domain/result';
 import type { CompleteOnboardingServiceInput } from '@/services/settings-service';
 import type { ReminderReconcileInput, ReminderReconcileOutcome } from '@/services/reminder-service';
 import type { ServiceResult } from '@/services/results';
+import type { RestoreApplyOutcome } from '@/services/restore-service';
+import { useBootstrap, type BootstrapContextValue } from '@/providers/bootstrap-context';
+import { Text } from 'react-native';
+import { useEffect } from 'react';
 import { OnboardingScreen } from '@/features/onboarding';
+import { makePreparedRestore } from '../../helpers/restore';
 import {
   createDeferred,
   createFakeRuntime,
@@ -89,7 +95,7 @@ describe('OnboardingScreen', () => {
     mockBack.mockClear();
   });
 
-  it('shows defaults: reminder on, 9:00 PM, permission note, start button, and no restore button', async () => {
+  it('shows defaults: reminder on, 9:00 PM, permission note, start and restore buttons', async () => {
     await renderWithProviders(<OnboardingScreen />);
     expect(screen.getByText(en.onboarding.title)).toBeTruthy();
     expect(screen.getByText(en.onboarding.body)).toBeTruthy();
@@ -98,7 +104,8 @@ describe('OnboardingScreen', () => {
     expect(screen.getByText('9:00 PM')).toBeTruthy();
     expect(screen.getByText(en.onboarding.reminder.permissionNote)).toBeTruthy();
     expect(screen.getByTestId('onboarding-start-button')).toBeTruthy();
-    expect(screen.queryByText(en.onboarding.restore)).toBeNull();
+    expect(screen.getByTestId('onboarding-restore-button')).toBeTruthy();
+    expect(screen.getByText(en.onboarding.restore)).toBeTruthy();
     expect(screen.getByLabelText(en.a11y.mascot.wave)).toBeTruthy();
   });
 
@@ -330,5 +337,184 @@ describe('OnboardingScreen', () => {
       reminderMinute: 0,
     });
     expect(reconcileReminder).not.toHaveBeenCalled();
+  });
+
+  it('cancels restore silently and keeps local toggle/time state unchanged', async () => {
+    const pickAndValidateBackup = jest.fn(() => Promise.resolve(err(cancelled())));
+    const harness = createFakeRuntime({
+      overrides: { restore: { pickAndValidateBackup } },
+    });
+    await renderWithProviders(<OnboardingScreen />, { harness });
+    await fireEvent(screen.getByLabelText(en.onboarding.reminderToggleA11y), 'change', {
+      nativeEvent: { value: false },
+    });
+    await fireEvent.press(screen.getByTestId('onboarding-restore-button'));
+    await waitFor(() => {
+      expect(pickAndValidateBackup).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByTestId('onboarding-restore-button').props.accessibilityState,
+      ).toMatchObject({
+        busy: false,
+      });
+    });
+    expect(screen.queryByTestId('restore-preview-screen')).toBeNull();
+    expect(screen.queryByTestId('error-notice')).toBeNull();
+    expect(screen.getByTestId('onboarding-start-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+    });
+    expect(screen.queryByText('9:00 PM')).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('shows ErrorNotice and stays on onboarding for invalid backup files with local state intact', async () => {
+    const failure = makeAppFailure({
+      code: IncidentCode.RESTORE_VALIDATION_FAILED,
+      operation: 'backup.restore.preview',
+      incidentId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    });
+    const pickAndValidateBackup = jest.fn(() => Promise.resolve(err(failure)));
+    const harness = createFakeRuntime({
+      overrides: { restore: { pickAndValidateBackup } },
+    });
+    await renderWithProviders(<OnboardingScreen />, { harness });
+    const toggle = screen.getByLabelText(en.onboarding.reminderToggleA11y);
+    await fireEvent(toggle, 'change', { nativeEvent: { value: false } });
+    await fireEvent.press(screen.getByTestId('onboarding-restore-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('error-notice')).toBeTruthy();
+    });
+    expect(screen.getByText(getIncidentPresenter(failure.code).title)).toBeTruthy();
+    expect(screen.getByText(/Code RESTORE_VALIDATION_FAILED/)).toBeTruthy();
+    expect(toggle.props.value).toBe(false);
+    expect(screen.queryByTestId('restore-preview-screen')).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('error-notice-details'));
+    await waitFor(() => {
+      expect(screen.getByText(failure.incidentId)).toBeTruthy();
+    });
+  });
+
+  it('opens the shared preview, disables controls while applying, then resets theme/settings, toasts, and lands Today', async () => {
+    const prepared = makePreparedRestore();
+    const restored = createFakeRuntime({
+      settings: {
+        themeMode: 'dark',
+        onboardingCompletedAt: '2029-12-31T10:00:00.000Z',
+        lastBackupAt: '2029-12-31T10:00:00.000Z',
+        lastBackupFileName: 'pharsi-backup-20291231-154500.json',
+      },
+    });
+    const deferred = createDeferred<RestoreApplyOutcome>();
+    const pickAndValidateBackup = jest.fn(() => Promise.resolve(ok(prepared)));
+    const applyRestore = jest.fn(() => deferred.promise);
+    const harness = createFakeRuntime({
+      overrides: { restore: { pickAndValidateBackup, applyRestore } },
+    });
+    let captured: BootstrapContextValue | null = null;
+    function Probe() {
+      const context = useBootstrap();
+      const theme = useTheme();
+      useEffect(() => {
+        captured = context;
+      }, [context]);
+      return <Text testID="theme-probe">{theme.name}</Text>;
+    }
+    await renderWithProviders(
+      <>
+        <OnboardingScreen />
+        <Probe />
+      </>,
+      { harness },
+    );
+    const oldQueryClient = (captured as unknown as BootstrapContextValue | null)?.queryClient;
+    await fireEvent.press(screen.getByTestId('onboarding-restore-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('restore-preview-screen')).toBeTruthy();
+    });
+    expect(screen.getByText(en.restore.preview.title)).toBeTruthy();
+    expect(screen.getByText(en.restore.preview.warning)).toBeTruthy();
+    expect(screen.getByText('2 records')).toBeTruthy();
+    expect(screen.getByText('30 Dec 2029 – 31 Dec 2029')).toBeTruthy();
+    expect(screen.queryByTestId('restore-preview-backup-first')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('restore-preview-confirm'));
+    expect(applyRestore).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(en.onboarding.restoring).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(en.restore.applying)).toBeTruthy();
+    expect(screen.getByTestId('restore-preview-close').props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+    expect(screen.getByTestId('restore-preview-cancel').props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+    expect(screen.getByTestId('onboarding-start-button').props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+
+    await act(() => {
+      deferred.resolve({
+        outcome: 'restored',
+        container: restored.services,
+        settings: restored.settings,
+        reminder: ok({ kind: 'off' }),
+      });
+    });
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/today');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('toast').props.children).toBeTruthy();
+    });
+    expect(screen.getByText(en.restore.restoredToast)).toBeTruthy();
+    expect(screen.getByTestId('toast-mascot', { includeHiddenElements: true })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('theme-probe').props.children).toBe('dark');
+    });
+    const context = captured as unknown as BootstrapContextValue;
+    expect(context.settings.themeMode).toBe('dark');
+    expect(context.settings.onboardingCompletedAt).not.toBeNull();
+    expect(context.services).toBe(restored.services);
+    expect(context.queryClient).not.toBe(oldQueryClient);
+    expect(screen.queryByTestId('restore-preview-screen')).toBeNull();
+  });
+
+  it('keeps the preview open with ErrorNotice on apply failure and does not navigate', async () => {
+    const prepared = makePreparedRestore();
+    const failure = makeAppFailure({
+      code: IncidentCode.RESTORE_SWAP_FAILED,
+      operation: 'backup.restore',
+      incidentId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    });
+    const applyRestore = jest.fn(() =>
+      Promise.resolve<RestoreApplyOutcome>({
+        outcome: 'failed',
+        failure,
+        recovery: { kind: 'unchanged' },
+      }),
+    );
+    const harness = createFakeRuntime({
+      overrides: {
+        restore: {
+          pickAndValidateBackup: () => Promise.resolve(ok(prepared)),
+          applyRestore,
+        },
+      },
+    });
+    await renderWithProviders(<OnboardingScreen />, { harness });
+    await fireEvent.press(screen.getByTestId('onboarding-restore-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('restore-preview-screen')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('restore-preview-confirm'));
+    await waitFor(() => {
+      expect(screen.getByTestId('error-notice')).toBeTruthy();
+    });
+    expect(screen.getByText(getIncidentPresenter(failure.code).title)).toBeTruthy();
+    expect(screen.getByTestId('restore-preview-screen')).toBeTruthy();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByTestId('restore-preview-confirm').props.accessibilityState).toMatchObject({
+      busy: false,
+      disabled: false,
+    });
   });
 });

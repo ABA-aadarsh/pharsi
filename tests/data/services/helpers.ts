@@ -20,15 +20,32 @@ import {
 } from '@/domain/errors';
 import { createServiceContainer, type ServiceContainer } from '@/services/app-bootstrap';
 import type { ServiceResult } from '@/services/results';
-import type { IdGenerator } from '@/platform/contracts';
+import type {
+  AppFileStore,
+  AppInfo,
+  FileExporter,
+  FilePicker,
+  IdGenerator,
+  OpenedSqliteDatabase,
+  SqliteOpener,
+} from '@/platform/contracts';
 import {
+  createFakeAppInfo,
   createFakeClock,
+  createFakeFileExporter,
+  createFakeFilePicker,
   createFakeIdGenerator,
   createFakeLogSink,
   createFakeNotificationScheduler,
+  createFakeSqliteOpener,
+  createMemoryFileStore,
+  type FakeAppInfo,
   type FakeClock,
+  type FakeFileExporter,
+  type FakeFilePicker,
   type FakeLogSink,
   type FakeNotificationScheduler,
+  type FakeSqliteOpener,
 } from '@/testing/platform-fakes';
 import {
   createSqlJsConnection,
@@ -96,6 +113,11 @@ export interface ServiceTestEnvironment {
   readonly logger: ReturnType<typeof createLogger>;
   readonly sink: FakeLogSink;
   readonly services: ServiceContainer;
+  readonly fileExporter: FakeFileExporter;
+  readonly filePicker: FakeFilePicker;
+  readonly fileStore: AppFileStore;
+  readonly opener: FakeSqliteOpener;
+  readonly appInfo: FakeAppInfo;
   failNextQuery(error?: Error): void;
   /** Skip N successful queries, then throw on the next query once. */
   failQueryAfter(skipQueries: number, error?: Error): void;
@@ -107,6 +129,12 @@ export interface ServiceEnvOptions {
   readonly timeZone?: string;
   readonly permission?: PermissionStatus;
   readonly applyMigrations?: boolean;
+  readonly fileExporter?: FileExporter;
+  readonly filePicker?: FilePicker;
+  readonly fileStore?: AppFileStore;
+  readonly opener?: SqliteOpener;
+  readonly appInfo?: AppInfo;
+  readonly liveDatabase?: OpenedSqliteDatabase | null;
 }
 
 export async function createServiceEnv(
@@ -160,12 +188,37 @@ export async function createServiceEnv(
     permission: options.permission ?? 'granted',
   });
   const { logger, sink } = createTestLogger(clock, ids);
+  const defaultFileExporter = createFakeFileExporter();
+  const defaultFilePicker = createFakeFilePicker();
+  const defaultFileStore = createMemoryFileStore();
+  const defaultOpener = createFakeSqliteOpener();
+  const defaultAppInfo = createFakeAppInfo();
+  const fileExporter = options.fileExporter ?? defaultFileExporter;
+  const filePicker = options.filePicker ?? defaultFilePicker;
+  const fileStore = options.fileStore ?? defaultFileStore;
+  const opener = options.opener ?? defaultOpener;
+  const appInfo = options.appInfo ?? defaultAppInfo;
+  const liveDatabase =
+    options.liveDatabase === undefined
+      ? {
+          connection,
+          file: opener.paths.live,
+          journalMode: 'wal' as const,
+          staging: false,
+        }
+      : options.liveDatabase;
   const services = createServiceContainer({
     db,
     clock,
     ids,
     logger,
     notifications: scheduler,
+    fileExporter,
+    filePicker,
+    fileStore,
+    opener,
+    appInfo,
+    liveDatabase,
   });
 
   let closed = false;
@@ -179,6 +232,11 @@ export async function createServiceEnv(
     logger,
     sink,
     services,
+    fileExporter: fileExporter as FakeFileExporter,
+    filePicker: filePicker as FakeFilePicker,
+    fileStore,
+    opener: opener as FakeSqliteOpener,
+    appInfo: appInfo as FakeAppInfo,
     failNextQuery(error = new Error('SQLITE_IOERR: disk I/O error')): void {
       pendingQueryFailure = error;
       pendingSkipQueries = 0;

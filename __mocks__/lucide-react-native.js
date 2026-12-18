@@ -10,6 +10,7 @@ function MockIcon() {
 }
 
 module.exports = {
+  ArchiveRestore: MockIcon,
   ArrowLeft: MockIcon,
   Baby: MockIcon,
   BookOpen: MockIcon,

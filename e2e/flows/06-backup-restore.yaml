@@ -1,0 +1,210 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-5'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- tapOn:
+    id: 'entry-note-input'
+- inputText: 'first'
+- hideKeyboard
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*250'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-backup-row'
+    direction: DOWN
+- tapOn:
+    id: 'settings-backup-row'
+- assertVisible:
+    id: 'backup-screen'
+- assertVisible: 'Never backed up.'
+- assertVisible: 'Backups are readable JSON without a password. Anyone who can open the file can read your finances.'
+- tapOn:
+    id: 'backup-now-button'
+- extendedWaitUntil:
+    visible: 'Save'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Downloads'
+    commands:
+      - tapOn: 'Downloads'
+- tapOn: 'Save'
+- extendedWaitUntil:
+    visible: 'Backup saved.'
+    timeout: 10000
+- assertVisible: 'Last backup: today.'
+- assertVisible: 'File: pharsi-backup-.*\.json'
+- extendedWaitUntil:
+    notVisible: 'Backup saved.'
+    timeout: 6000
+- tapOn:
+    id: 'backup-back-button'
+- assertVisible:
+    id: 'settings-screen'
+- tapOn:
+    id: 'tab-today'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible:
+    id: 'add-screen'
+- tapOn:
+    id: 'keypad-key-5'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_expense_transport'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Transport'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-backup-row'
+    direction: DOWN
+- tapOn:
+    id: 'settings-backup-row'
+- assertVisible:
+    id: 'backup-screen'
+- tapOn:
+    id: 'restore-choose-file-button'
+- extendedWaitUntil:
+    visible: 'Downloads'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Downloads'
+    commands:
+      - tapOn: 'Downloads'
+- extendedWaitUntil:
+    visible: 'pharsi-backup-.*\.json'
+    timeout: 15000
+- tapOn: 'pharsi-backup-.*\.json'
+- extendedWaitUntil:
+    visible:
+      id: 'restore-preview-screen'
+    timeout: 12000
+- assertVisible: 'Restore this backup?'
+- assertVisible: '1 record'
+- assertVisible: 'This replaces all current data on this phone.'
+- tapOn:
+    id: 'restore-preview-confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'today-screen'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Backup restored.'
+    timeout: 6000
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*250'
+- assertNotVisible: 'Transport'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-backup-row'
+    direction: DOWN
+- assertVisible: 'Last backup: today.'
+- tapOn:
+    id: 'settings-backup-row'
+- assertVisible:
+    id: 'backup-screen'
+- assertVisible: 'Last backup: today.'
+- assertVisible: 'File: pharsi-backup-.*\.json'
+- tapOn:
+    id: 'backup-now-button'
+- extendedWaitUntil:
+    visible: 'Save'
+    timeout: 10000
+- back
+- assertVisible:
+    id: 'backup-screen'
+- assertVisible: 'Last backup: today.'
+- assertVisible: 'File: pharsi-backup-.*\.json'
+- assertNotVisible:
+    id: 'error-notice'
+- assertNotVisible: 'Backup saved.'
+- launchApp:
+    clearState: true
+- assertVisible: 'Money, kept simple.'
+- tapOn:
+    id: 'onboarding-restore-button'
+- extendedWaitUntil:
+    visible: 'Downloads'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Downloads'
+    commands:
+      - tapOn: 'Downloads'
+- extendedWaitUntil:
+    visible: 'pharsi-backup-.*\.json'
+    timeout: 15000
+- tapOn: 'pharsi-backup-.*\.json'
+- extendedWaitUntil:
+    visible:
+      id: 'restore-preview-screen'
+    timeout: 12000
+- assertVisible: 'Restore this backup?'
+- assertVisible: '1 record'
+- assertVisible: 'This replaces all current data on this phone.'
+- tapOn:
+    id: 'restore-preview-confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'today-screen'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Backup restored.'
+    timeout: 6000
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*250'
+- assertNotVisible: 'Money, kept simple.'
+- assertNotVisible: 'Transport'
+- stopApp
+- launchApp
+- assertVisible:
+    id: 'today-screen'
+- assertNotVisible: 'Money, kept simple.'
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*250'

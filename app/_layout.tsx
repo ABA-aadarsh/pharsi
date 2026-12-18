@@ -23,6 +23,8 @@ import { useNotificationResponses } from '@/features/app-shell/useNotificationRe
 import { systemAppInfo } from '@/platform/app-info';
 import { createSystemClock } from '@/platform/clock';
 import { APP_DIRECTORIES } from '@/platform/contracts';
+import { fileExporter } from '@/platform/file-export';
+import { filePicker } from '@/platform/file-picker';
 import { expoFileStore } from '@/platform/file-store';
 import { systemIdGenerator } from '@/platform/ids';
 import { createLoggerStorage } from '@/platform/logger-sink';
@@ -135,6 +137,10 @@ function createProductionEnvironment(): ProductionEnvironment {
       ids,
       logger,
       notifications: notificationScheduler,
+      fileExporter,
+      filePicker,
+      fileStore: expoFileStore,
+      appInfo: systemAppInfo,
     });
 
   const afterLoggerReady = (logger: AppLogger): Promise<void> =>
@@ -172,6 +178,7 @@ function RootNavigator() {
       />
       <Stack.Screen name="settings/categories" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/category-edit" options={{ presentation: 'card' }} />
+      <Stack.Screen name="settings/backup" options={{ presentation: 'card' }} />
     </Stack>
   );
 }
@@ -219,6 +226,9 @@ export default function RootLayout() {
         retrying={bootstrap.retrying}
         onRetryBootstrap={bootstrap.retryBootstrap}
         onOpenDiagnostics={handleOpenDiagnostics}
+        recoveryRestore={bootstrap.recoveryRestore}
+        onRecoveryRestored={bootstrap.completeRecoveryRestore}
+        onEnterRecovery={bootstrap.enterRecovery}
       >
         <RootNavigator />
       </RootGate>

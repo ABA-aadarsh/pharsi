@@ -20,6 +20,7 @@ import { layout, spacing } from '@/design/tokens';
 import { WashBackground } from '@/design/WashBackground';
 import { isAppFailure, isCancelled, type AppError, type Cancelled } from '@/domain/errors';
 import { fireAndForget } from '@/core/event-action';
+import { RestoreLoadingOverlay, RestorePreviewModal, useRestoreFlow } from '@/features/backup';
 import { useBootstrap } from '@/providers/bootstrap-context';
 import { useIncidentSheet } from '@/providers/IncidentSheetProvider';
 import { useGlobalNotice } from '@/providers/GlobalNoticeProvider';
@@ -51,8 +52,17 @@ export function OnboardingScreen() {
   const type = useTypography();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { services, settings, themePreference, applySettings, reconcileReminder, queryClient } =
-    useBootstrap();
+  const {
+    services,
+    runtime,
+    settings,
+    themePreference,
+    applySettings,
+    reconcileReminder,
+    resetAfterRestore,
+    reportFatalFailure,
+    queryClient,
+  } = useBootstrap();
   const { openIncident } = useIncidentSheet();
   const { showGlobalNotice } = useGlobalNotice();
 
@@ -63,6 +73,30 @@ export function OnboardingScreen() {
   const [saving, setSaving] = useState(false);
   const [failureView, setFailureView] = useState<IncidentNoticeView | null>(null);
   const startingRef = useRef(false);
+
+  const restoreFlow = useRestoreFlow({
+    restore: services.restore,
+    backup: services.backup,
+    source: 'onboarding',
+    onRestored: (result) => {
+      resetAfterRestore({
+        container: result.container,
+        settings: result.settings,
+        toast: { message: en.restore.restoredToast, mascot: true },
+      });
+      if (result.reminder !== null && !result.reminder.ok) {
+        const view = incidentViewFromError(result.reminder.error);
+        if (view !== null) showGlobalNotice(view);
+      }
+      router.replace('/today');
+    },
+    onRecovered: (recovery) => {
+      resetAfterRestore({ container: recovery.container, settings: recovery.settings });
+    },
+    onFatalFailure: reportFatalFailure,
+  });
+  const restoreBusy = restoreFlow.picking || restoreFlow.applying;
+  const activeNotice = failureView ?? restoreFlow.screenError;
 
   const colors = theme.colors;
   const timeText = reminderTimeText(reminderHour, reminderMinute);
@@ -118,9 +152,16 @@ export function OnboardingScreen() {
   };
 
   const handleStartPress = (): void => {
+    if (restoreBusy) return;
     fireAndForget(startAsync(), (error: unknown) => {
       setFailureView(incidentViewFromUnknown(error));
     });
+  };
+
+  const handleRestorePress = (): void => {
+    if (saving || restoreBusy) return;
+    setFailureView(null);
+    restoreFlow.chooseFile();
   };
 
   return (
@@ -212,11 +253,11 @@ export function OnboardingScreen() {
           ) : null}
         </Card>
 
-        {failureView !== null ? (
+        {activeNotice !== null ? (
           <ErrorNotice
-            view={failureView}
+            view={activeNotice}
             onDetails={() => {
-              openIncident(failureView);
+              openIncident(activeNotice);
             }}
             style={styles.notice}
           />
@@ -226,12 +267,36 @@ export function OnboardingScreen() {
           label={en.onboarding.primary}
           loadingLabel={en.onboarding.starting}
           loading={saving}
-          disabled={saving}
+          disabled={saving || restoreBusy}
           fullWidth
           onPress={handleStartPress}
           testID="onboarding-start-button"
         />
+        <Button
+          label={en.onboarding.restore}
+          loadingLabel={en.onboarding.restoring}
+          loading={restoreBusy}
+          disabled={saving || restoreBusy}
+          variant="tonal"
+          fullWidth
+          onPress={handleRestorePress}
+          testID="onboarding-restore-button"
+        />
       </ScrollView>
+      <RestoreLoadingOverlay visible={restoreFlow.picking} />
+      {restoreFlow.prepared !== null ? (
+        <RestorePreviewModal
+          prepared={restoreFlow.prepared}
+          timeZone={runtime.clock.timeZone()}
+          applying={restoreFlow.applying}
+          errorView={restoreFlow.previewError}
+          backupFirstBusy={restoreFlow.backupFirstBusy}
+          backupFirstErrorView={restoreFlow.backupFirstError}
+          onClose={restoreFlow.closePreview}
+          onConfirm={restoreFlow.confirmApply}
+          onBackupFirst={restoreFlow.backupFirst}
+        />
+      ) : null}
     </WashBackground>
   );
 }

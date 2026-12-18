@@ -5,16 +5,20 @@
  */
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronRight, Tags } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { ArchiveRestore, ChevronRight, Tags } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { en } from '@/copy/en';
-import { formatVersionLabel } from '@/copy/format';
+import { formatVersionLabel, settingsBackupSubtitle } from '@/copy/format';
+import { ageInLocalDays, isBackupStale } from '@/domain/dates';
 import { useTheme, useTypography } from '@/design/theme';
 import { layout, radii, spacing } from '@/design/tokens';
 import { useBootstrap } from '@/providers/bootstrap-context';
+import { queryKeys, runServiceQuery } from '@/providers/query';
 import { Card } from '@/ui/Card';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SectionLabel } from '@/ui/SectionLabel';
+import { SkeletonBlock } from '@/ui/Skeleton';
 import { AppearanceCard } from './AppearanceCard';
 import { ReminderCard } from './ReminderCard';
 
@@ -23,8 +27,25 @@ export function SettingsScreen() {
   const type = useTypography();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { appInfo } = useBootstrap();
+  const { appInfo, services, runtime, settings } = useBootstrap();
   const colors = theme.colors;
+  const backupQuery = useQuery({
+    queryKey: queryKeys.backupStatus,
+    queryFn: () =>
+      runServiceQuery(() =>
+        services.settings.getSettings({ source: 'settings', trigger: 'screen_load' }),
+      ),
+  });
+  const fallbackAgeDays =
+    settings.lastBackupAt === null
+      ? null
+      : ageInLocalDays(settings.lastBackupAt, runtime.clock.now(), runtime.clock.timeZone());
+  const backupAgeDays = backupQuery.isError
+    ? fallbackAgeDays
+    : backupQuery.data !== undefined
+      ? backupQuery.data.backup.ageDays
+      : undefined;
+  const backupSubtitleStale = isBackupStale(backupAgeDays ?? null);
   return (
     <View testID="settings-screen" style={[styles.root, { backgroundColor: colors.background }]}>
       <ScrollView
@@ -76,6 +97,62 @@ export function SettingsScreen() {
                 <Text style={[type.bodySmall, { color: colors.textSecondary }]}>
                   {en.settings.categories.subtitle}
                 </Text>
+              </View>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ChevronRight size={20} strokeWidth={2} color={colors.textTertiary} />
+              </View>
+            </Pressable>
+          </Card>
+        </View>
+
+        <View style={styles.section}>
+          <SectionLabel label={en.settings.section.data} />
+          <Card compact style={styles.rowCard}>
+            <Pressable
+              testID="settings-backup-row"
+              onPress={() => {
+                router.push('/settings/backup');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={en.settings.backup.rowTitle}
+              accessibilityHint={
+                backupAgeDays === undefined
+                  ? en.settings.backup.rowTitle
+                  : settingsBackupSubtitle(backupAgeDays)
+              }
+              style={({ pressed }) => [
+                styles.row,
+                pressed ? { backgroundColor: colors.surfaceMuted } : null,
+              ]}
+            >
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.rowIcon, { backgroundColor: colors.primaryContainer }]}
+              >
+                <ArchiveRestore size={20} strokeWidth={2} color={colors.onPrimaryContainer} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  {en.settings.backup.rowTitle}
+                </Text>
+                {backupAgeDays === undefined ? (
+                  <SkeletonBlock
+                    testID="settings-backup-subtitle-loading"
+                    width={180}
+                    height={14}
+                  />
+                ) : (
+                  <Text
+                    testID="settings-backup-subtitle"
+                    style={[
+                      type.bodySmall,
+                      { color: backupSubtitleStale ? colors.warningText : colors.textSecondary },
+                    ]}
+                  >
+                    {settingsBackupSubtitle(backupAgeDays)}
+                  </Text>
+                )}
               </View>
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                 <ChevronRight size={20} strokeWidth={2} color={colors.textTertiary} />

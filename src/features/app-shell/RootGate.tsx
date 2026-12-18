@@ -5,10 +5,12 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { ThemeProvider, useTheme } from '@/design/theme';
+import type { AppFailure } from '@/domain/errors';
 import { AppProviders } from '@/providers/AppProviders';
 import { IncidentSheetProvider } from '@/providers/IncidentSheetProvider';
+import type { RestoreService } from '@/services/restore-service';
 import { RecoveryScreen } from '@/features/recovery';
-import type { AppBootstrapPhase } from './useAppBootstrap';
+import type { AppBootstrapPhase, RecoveryRestoreSuccess } from './useAppBootstrap';
 
 function LoadingView() {
   const theme = useTheme();
@@ -24,6 +26,9 @@ export interface RootGateProps {
   readonly retrying: boolean;
   readonly onRetryBootstrap: () => void;
   readonly onOpenDiagnostics?: () => void;
+  readonly recoveryRestore?: RestoreService | null;
+  readonly onRecoveryRestored?: (result: RecoveryRestoreSuccess) => void;
+  readonly onEnterRecovery?: (failure: AppFailure) => void;
   readonly children: ReactNode;
 }
 
@@ -34,6 +39,9 @@ export function RootGate({
   retrying,
   onRetryBootstrap,
   onOpenDiagnostics,
+  recoveryRestore = null,
+  onRecoveryRestored,
+  onEnterRecovery,
   children,
 }: RootGateProps) {
   if (!fontsSettled || phase.status === 'loading') {
@@ -52,6 +60,9 @@ export function RootGate({
             failure={phase.failure}
             onTryAgain={onRetryBootstrap}
             retrying={retrying}
+            restoreService={recoveryRestore}
+            timeZone={phase.base.clock.timeZone()}
+            {...(onRecoveryRestored !== undefined ? { onRestored: onRecoveryRestored } : {})}
           />
         </IncidentSheetProvider>
       </ThemeProvider>
@@ -63,6 +74,7 @@ export function RootGate({
       runtime={phase.runtime}
       fontsLoaded={fontsLoaded}
       {...(onOpenDiagnostics !== undefined ? { onOpenDiagnostics } : {})}
+      {...(onEnterRecovery !== undefined ? { onFatalFailure: onEnterRecovery } : {})}
     >
       {children}
     </AppProviders>

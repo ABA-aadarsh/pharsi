@@ -10,14 +10,24 @@ import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 import { createLogger, type Logger, type LogStorage } from '@/core/logger';
 import { ZERO_MINOR } from '@/domain/money';
 import { err, ok } from '@/domain/result';
-import { IncidentCode, validationError, type AppFailure } from '@/domain/errors';
-import { localDateOf, monthKeyFromDate, toLocalDate } from '@/domain/dates';
+import { IncidentCode, cancelled, validationError, type AppFailure } from '@/domain/errors';
+import {
+  localDateOf,
+  monthKeyFromDate,
+  toLocalDate,
+  ageInLocalDays,
+  ageLabel,
+  isBackupStale,
+} from '@/domain/dates';
 import type { AppDatabase } from '@/db/database';
 import type { SettingsService, SettingsView } from '@/services/settings-service';
 import type { EntryService } from '@/services/entry-service';
 import type { CategoryService } from '@/services/category-service';
 import type { BudgetService } from '@/services/budget-service';
 import type { ReminderService } from '@/services/reminder-service';
+import type { BackupService } from '@/services/backup-service';
+import type { CsvService } from '@/services/csv-service';
+import type { RestoreService } from '@/services/restore-service';
 import type { ServiceContainer } from '@/services/app-bootstrap';
 import { ThemeProvider } from '@/design/theme';
 import { AppRuntimeProvider } from '@/providers/AppProviders';
@@ -110,15 +120,28 @@ export interface FakeServiceOverrides {
   readonly categories?: Partial<CategoryService>;
   readonly budgets?: Partial<BudgetService>;
   readonly reminders?: Partial<ReminderService>;
+  readonly backup?: Partial<BackupService>;
+  readonly csv?: Partial<CsvService>;
+  readonly restore?: Partial<RestoreService>;
 }
 
-function backupView(settings: AppSettings): SettingsView['backup'] {
+function backupView(settings: AppSettings, clock: FakeClock): SettingsView['backup'] {
+  if (settings.lastBackupAt === null) {
+    return {
+      lastBackupAt: null,
+      lastBackupFileName: null,
+      ageDays: null,
+      ageLabel: null,
+      stale: true,
+    };
+  }
+  const days = ageInLocalDays(settings.lastBackupAt, clock.now(), clock.timeZone());
   return {
     lastBackupAt: settings.lastBackupAt,
     lastBackupFileName: settings.lastBackupFileName,
-    ageDays: null,
-    ageLabel: null,
-    stale: true,
+    ageDays: days,
+    ageLabel: ageLabel(days),
+    stale: isBackupStale(days),
   };
 }
 
@@ -137,7 +160,7 @@ function createFakeServices(
   const settings: SettingsService = {
     getSettings() {
       return Promise.resolve(
-        ok({ settings: currentSettings, backup: backupView(currentSettings) }),
+        ok({ settings: currentSettings, backup: backupView(currentSettings, clock) }),
       );
     },
     updateTheme(input) {
@@ -282,6 +305,48 @@ function createFakeServices(
     ...overrides.reminders,
   };
 
+  const backup: BackupService = {
+    async exportBackup() {
+      const now = clock.now();
+      const nowUtc = now.toISOString();
+      const generatedName = `pharsi-backup-${nowUtc.replace(/[-:TZ.]/g, '').slice(0, 14)}.json`;
+      currentSettings = {
+        ...currentSettings,
+        lastBackupAt: nowUtc,
+        lastBackupFileName: generatedName,
+        updatedAt: nowUtc,
+      };
+      return Promise.resolve(
+        ok({ outcome: 'saved' as const, fileName: generatedName, savedAt: nowUtc }),
+      );
+    },
+    ...overrides.backup,
+  };
+
+  const csv: CsvService = {
+    exportCsv() {
+      return Promise.resolve(ok({ fileName: 'pharsi-entries-20300101-154500.csv' }));
+    },
+    ...overrides.csv,
+  };
+
+  const restore: RestoreService = {
+    pickAndValidateBackup() {
+      return Promise.resolve(err(cancelled()));
+    },
+    prepareRestoreFromPickedFile() {
+      return Promise.resolve(err(cancelled()));
+    },
+    applyRestore() {
+      return Promise.resolve({
+        outcome: 'failed',
+        failure: makeAppFailure({ code: IncidentCode.UNEXPECTED_ERROR }),
+        recovery: { kind: 'unchanged' },
+      });
+    },
+    ...overrides.restore,
+  };
+
   return {
     database: {} as unknown as AppDatabase,
     settings,
@@ -289,6 +354,9 @@ function createFakeServices(
     categories,
     budgets,
     reminders,
+    backup,
+    csv,
+    restore,
   };
 }
 

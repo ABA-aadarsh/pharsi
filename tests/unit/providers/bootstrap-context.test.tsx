@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import { Text } from 'react-native';
 import { act, screen, waitFor } from '@testing-library/react-native';
 import { err, ok } from '@/domain/result';
+import { en } from '@/copy/en';
+import { buildIncidentNoticeView } from '@/copy/presenters';
 import { queryKeys } from '@/providers/query';
 import { useBootstrap, type BootstrapContextValue } from '@/providers/bootstrap-context';
 import { useTheme } from '@/design/theme';
@@ -217,5 +219,28 @@ describe('Bootstrap context / AppRuntimeProvider', () => {
     const nextContext = captured as unknown as BootstrapContextValue;
     expect(nextContext.services).toBe(restored.services);
     expect(nextContext.queryClient).not.toBe(oldQueryClient);
+  });
+
+  it('shows a pending toast and non-blocking global notice supplied by the runtime after recovery restore', async () => {
+    const harness = createFakeRuntime();
+    const notice = buildIncidentNoticeView({
+      code: IncidentCode.REMINDER_SCHEDULE_FAILED,
+      incidentId: '44444444-4444-4444-8444-444444444444',
+    });
+    await renderWithProviders(<Text testID="child">ready</Text>, {
+      runtime: {
+        ...harness.runtime,
+        pendingToast: { message: en.restore.restoredToast, mascot: true },
+        pendingGlobalNotice: notice,
+      },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(en.restore.restoredToast)).toBeTruthy();
+    });
+    expect(screen.getByTestId('toast-mascot', { includeHiddenElements: true })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('global-error-notice')).toBeTruthy();
+    });
+    expect(screen.getByText(/Code REMINDER_SCHEDULE_FAILED/)).toBeTruthy();
   });
 });

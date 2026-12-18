@@ -7,6 +7,7 @@ import { Alert, AppState } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { en } from '@/copy/en';
 import { localDateOf, type LocalDate } from '@/domain/dates';
+import type { AppFailure } from '@/domain/errors';
 import { ThemeProvider } from '@/design/theme';
 import type { ThemePreference } from '@/design/tokens';
 import { fireAndForget } from '@/core/event-action';
@@ -32,7 +33,7 @@ import {
   queryKeys,
 } from './query';
 import type { AppSettings, BootstrapRuntime } from './runtime-types';
-import { ToastProvider } from './ToastProvider';
+import { ToastProvider, type ToastSignal } from './ToastProvider';
 
 export const DATE_TICK_INTERVAL_MS = 30_000;
 
@@ -40,6 +41,7 @@ export interface AppRuntimeProviderProps {
   readonly runtime: BootstrapRuntime;
   readonly fontsLoaded: boolean;
   readonly onOpenDiagnostics?: () => void;
+  readonly onFatalFailure?: (failure: AppFailure) => void;
   readonly children: ReactNode;
 }
 
@@ -53,12 +55,19 @@ export function AppRuntimeProvider({
   runtime: initialRuntime,
   fontsLoaded,
   onOpenDiagnostics,
+  onFatalFailure,
   children,
 }: AppRuntimeProviderProps) {
   const [runtime, setRuntime] = useState<BootstrapRuntime>(initialRuntime);
   const [settings, setSettings] = useState<AppSettings>(initialRuntime.settings);
   const [queryClient, setQueryClient] = useState(() => createAppQueryClient());
   const [, setClockVersion] = useState(0);
+  const toastSequenceRef = useRef(1);
+  const [toastSignal, setToastSignal] = useState<ToastSignal | null>(() =>
+    initialRuntime.pendingToast === undefined
+      ? null
+      : { id: 1, input: initialRuntime.pendingToast },
+  );
 
   useEffect(
     () => () => {
@@ -122,15 +131,30 @@ export function AppRuntimeProvider({
     setClockVersion((version) => version + 1);
   }, [runtime.clock]);
 
-  const resetAfterRestore = useCallback((next: ResetAfterRestoreInput): void => {
-    setRuntime((previous) => ({
-      ...previous,
-      container: next.container,
-      settings: next.settings,
-    }));
-    setSettings(next.settings);
-    setQueryClient(createAppQueryClient());
-  }, []);
+  const resetAfterRestore = useCallback(
+    (next: ResetAfterRestoreInput): void => {
+      queryClient.clear();
+      setRuntime((previous) => ({
+        ...previous,
+        container: next.container,
+        settings: next.settings,
+      }));
+      setSettings(next.settings);
+      setQueryClient(createAppQueryClient());
+      if (next.toast !== undefined) {
+        toastSequenceRef.current += 1;
+        setToastSignal({ id: toastSequenceRef.current, input: next.toast });
+      }
+    },
+    [queryClient],
+  );
+
+  const reportFatalFailure = useCallback(
+    (failure: AppFailure): void => {
+      onFatalFailure?.(failure);
+    },
+    [onFatalFailure],
+  );
 
   const localDate: LocalDate = localDateOf(runtime.clock.now(), runtime.clock.timeZone());
 
@@ -149,6 +173,7 @@ export function AppRuntimeProvider({
       refreshTimeZone,
       refreshSettings,
       resetAfterRestore,
+      reportFatalFailure,
     }),
     [
       runtime,
@@ -161,6 +186,7 @@ export function AppRuntimeProvider({
       refreshTimeZone,
       refreshSettings,
       resetAfterRestore,
+      reportFatalFailure,
     ],
   );
 
@@ -177,13 +203,17 @@ export function AppRuntimeProvider({
     <QueryClientProvider client={queryClient}>
       <BootstrapContext.Provider value={value}>
         <ThemeProvider preference={settings.themeMode} fontsLoaded={fontsLoaded}>
-          <ToastProvider>
+          <ToastProvider externalToast={toastSignal}>
             <IncidentSheetProvider
               logger={runtime.logger}
               clock={runtime.clock}
               {...(onOpenDiagnostics !== undefined ? { onOpenDiagnostics } : {})}
             >
-              <GlobalNoticeProvider>
+              <GlobalNoticeProvider
+                {...(initialRuntime.pendingGlobalNotice !== undefined
+                  ? { initialNotice: initialRuntime.pendingGlobalNotice }
+                  : {})}
+              >
                 <ErrorBoundary
                   logger={runtime.logger}
                   clock={runtime.clock}
@@ -206,6 +236,7 @@ export interface AppProvidersProps {
   readonly runtime: BootstrapRuntime;
   readonly fontsLoaded: boolean;
   readonly onOpenDiagnostics?: () => void;
+  readonly onFatalFailure?: (failure: AppFailure) => void;
   readonly children: ReactNode;
 }
 
@@ -214,6 +245,7 @@ export function AppProviders({
   runtime,
   fontsLoaded,
   onOpenDiagnostics,
+  onFatalFailure,
   children,
 }: AppProvidersProps) {
   return (
@@ -221,6 +253,7 @@ export function AppProviders({
       runtime={runtime}
       fontsLoaded={fontsLoaded}
       {...(onOpenDiagnostics !== undefined ? { onOpenDiagnostics } : {})}
+      {...(onFatalFailure !== undefined ? { onFatalFailure } : {})}
     >
       {children}
       <AppLifecycle />

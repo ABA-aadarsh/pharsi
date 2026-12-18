@@ -19,8 +19,16 @@ export interface GlobalNoticeContextValue {
 
 const GlobalNoticeContext = createContext<GlobalNoticeContextValue | null>(null);
 
-export function GlobalNoticeProvider({ children }: { readonly children: ReactNode }) {
-  const [notice, setNotice] = useState<IncidentNoticeView | null>(null);
+export interface GlobalNoticeProviderProps {
+  readonly children: ReactNode;
+  readonly initialNotice?: IncidentNoticeView | null;
+}
+
+export function GlobalNoticeProvider({
+  children,
+  initialNotice = null,
+}: GlobalNoticeProviderProps) {
+  const [notice, setNotice] = useState<IncidentNoticeView | null>(initialNotice);
   const insets = useSafeAreaInsets();
   const { openIncident } = useIncidentSheet();
 

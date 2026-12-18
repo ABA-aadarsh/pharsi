@@ -5,6 +5,7 @@
  * as ASSET_LOAD_FAILED (operation `font.load`) and never block startup.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { en } from '@/copy/en';
 import {
   buildIncidentNoticeView,
   getIncidentTechnicalSummary,
@@ -14,7 +15,9 @@ import { IncidentCode, appFailure, type AppFailure, type SafeContext } from '@/d
 import { err } from '@/domain/result';
 import { mappedFailure, runOperation, type OperationLogger } from '@/core/operations';
 import { fireAndForget } from '@/core/event-action';
+import { incidentViewFromError } from '@/providers/query';
 import type { AppBootstrapper, BootstrappedApp } from '@/services/app-bootstrap';
+import type { RestoreApplyOutcome, RestoreService } from '@/services/restore-service';
 import type {
   AppBuildInfo,
   AppClock,
@@ -49,10 +52,18 @@ export interface UseAppBootstrapDeps {
   readonly afterLoggerReady?: (logger: AppLogger) => Promise<void>;
 }
 
+export type RecoveryRestoreSuccess = Extract<RestoreApplyOutcome, { readonly outcome: 'restored' }>;
+
 export interface UseAppBootstrapResult {
   readonly phase: AppBootstrapPhase;
   readonly retrying: boolean;
   readonly retryBootstrap: () => void;
+  /** Restore service available on the Recovery screen (live DB unusable). */
+  readonly recoveryRestore: RestoreService | null;
+  /** Transition to the ready app after a successful Recovery restore. */
+  readonly completeRecoveryRestore: (result: RecoveryRestoreSuccess) => void;
+  /** Enter Recovery when a restore rollback left the live database unusable. */
+  readonly enterRecovery: (failure: AppFailure) => void;
 }
 
 const UNAVAILABLE_LOGGER: AppLogger = {
@@ -122,6 +133,7 @@ export function recoveryViewFor(failure: AppFailure): IncidentNoticeView {
 export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResult {
   const [phase, setPhase] = useState<AppBootstrapPhase>({ status: 'loading' });
   const [retrying, setRetrying] = useState(false);
+  const [recoveryRestore, setRecoveryRestore] = useState<RestoreService | null>(null);
   const depsRef = useRef(deps);
   const mountedRef = useRef(true);
   const bootstrapperRef = useRef<AppBootstrapper | null>(null);
@@ -154,6 +166,9 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
       baseRef.current = buildBase(setup);
       const bootstrapper = current.createBootstrapper(setup.logger);
       bootstrapperRef.current = bootstrapper;
+      if (mountedRef.current) {
+        setRecoveryRestore(bootstrapper.createRecoveryRestore());
+      }
       if (current.afterLoggerReady !== undefined) {
         await current.afterLoggerReady(setup.logger);
       }
@@ -253,5 +268,40 @@ export function useAppBootstrap(deps: UseAppBootstrapDeps): UseAppBootstrapResul
     });
   }, [retryAsync]);
 
-  return { phase, retrying, retryBootstrap };
+  const enterRecovery = useCallback((failure: AppFailure): void => {
+    const base = baseRef.current;
+    if (base === null || !mountedRef.current) return;
+    setPhase({ status: 'recovery', failure, base });
+  }, []);
+
+  const completeRecoveryRestore = useCallback((result: RecoveryRestoreSuccess): void => {
+    const base = baseRef.current;
+    if (base === null || !mountedRef.current) return;
+    let pendingGlobalNotice: IncidentNoticeView | undefined;
+    if (result.reminder !== null && !result.reminder.ok) {
+      const view = incidentViewFromError(result.reminder.error);
+      if (view !== null) pendingGlobalNotice = view;
+    }
+    const runtime: BootstrapRuntime = {
+      container: result.container,
+      logger: base.logger,
+      clock: base.clock,
+      ids: base.ids,
+      settings: result.settings,
+      appInfo: base.appInfo,
+      logDegraded: base.logDegraded,
+      pendingToast: { message: en.restore.restoredToast, mascot: true },
+      ...(pendingGlobalNotice !== undefined ? { pendingGlobalNotice } : {}),
+    };
+    setPhase({ status: 'ready', runtime });
+  }, []);
+
+  return {
+    phase,
+    retrying,
+    retryBootstrap,
+    recoveryRestore,
+    completeRecoveryRestore,
+    enterRecovery,
+  };
 }

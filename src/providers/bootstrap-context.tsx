@@ -7,11 +7,12 @@ import { createContext, useContext } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ThemePreference } from '@/design/tokens';
 import type { LocalDate } from '@/domain/dates';
-import type { SafeSource, SafeTrigger } from '@/domain/errors';
+import type { AppFailure, SafeSource, SafeTrigger } from '@/domain/errors';
 import type { ServiceContainer } from '@/services/app-bootstrap';
 import type { ReminderReconcileOutcome } from '@/services/reminder-service';
 import type { ServiceResult } from '@/services/results';
 import type { SettingsView } from '@/services/settings-service';
+import type { ToastInput } from './ToastProvider';
 import type { AppBuildInfo, AppSettings, BootstrapRuntime } from './runtime-types';
 
 export type {
@@ -33,6 +34,8 @@ export interface ReconcileReminderOptions {
 export interface ResetAfterRestoreInput {
   readonly container: ServiceContainer;
   readonly settings: AppSettings;
+  /** Optional toast shown after the reset (for example "Backup restored."). */
+  readonly toast?: ToastInput;
 }
 
 export interface BootstrapContextValue {
@@ -56,6 +59,8 @@ export interface BootstrapContextValue {
   readonly refreshSettings: () => Promise<ServiceResult<SettingsView>>;
   /** Replace container/settings and recreate the QueryClient after restore. */
   readonly resetAfterRestore: (next: ResetAfterRestoreInput) => void;
+  /** Enter Recovery when a restore rollback failed and the live DB is unusable. */
+  readonly reportFatalFailure: (failure: AppFailure) => void;
 }
 
 export const BootstrapContext = createContext<BootstrapContextValue | null>(null);

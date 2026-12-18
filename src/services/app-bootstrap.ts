@@ -3,11 +3,12 @@
  * FR-096).
  *
  * Production bootstrap is independent of Expo modules: it consumes injected
- * opener, clock, ID generator, logger, and notification scheduler contracts,
- * opens `pharsi.db` through the shared async pipeline (PRAGMAs, migrations,
- * version/integrity/settings validation), maps fatal startup failures to typed
- * AppFailures logged once through runOperation, and returns a ready service
- * container. No global mutable singleton exists; app root owns one container.
+ * opener, file picker/exporter/store, app info, clock, ID generator, logger,
+ * and notification scheduler contracts, opens `pharsi.db` through the shared
+ * async pipeline (PRAGMAs, migrations, version/integrity/settings validation),
+ * maps fatal startup failures to typed AppFailures logged once through
+ * runOperation, and returns a ready service container. No global mutable
+ * singleton exists; app root owns one container.
  */
 import {
   createAppDatabase,
@@ -18,11 +19,25 @@ import {
 import type { OperationLogger } from '@/core/operations';
 import { IncidentCode, type AppFailure } from '@/domain/errors';
 import { err, ok, type Result } from '@/domain/result';
-import type { Clock, IdGenerator, NotificationScheduler, SqliteOpener } from '@/platform/contracts';
+import {
+  APP_DIRECTORIES,
+  type AppFileStore,
+  type AppInfo,
+  type Clock,
+  type FileExporter,
+  type FilePicker,
+  type IdGenerator,
+  type NotificationScheduler,
+  type OpenedSqliteDatabase,
+  type SqliteOpener,
+} from '@/platform/contracts';
+import { createBackupService, type BackupService } from '@/services/backup-service';
 import { createBudgetService, type BudgetService } from '@/services/budget-service';
 import { createCategoryService, type CategoryService } from '@/services/category-service';
+import { createCsvService, type CsvService } from '@/services/csv-service';
 import { createEntryService, type EntryService } from '@/services/entry-service';
 import { createReminderService, type ReminderService } from '@/services/reminder-service';
+import { createRestoreService, type RestoreService } from '@/services/restore-service';
 import {
   createServiceRunner,
   mapDbFailure,
@@ -37,6 +52,13 @@ export interface ServiceContainerDeps {
   readonly ids: IdGenerator;
   readonly logger: OperationLogger;
   readonly notifications: NotificationScheduler;
+  readonly fileExporter: FileExporter;
+  readonly filePicker: FilePicker;
+  readonly fileStore: AppFileStore;
+  readonly opener: SqliteOpener;
+  readonly appInfo: AppInfo;
+  /** Opened live DB handle when the app opened it; null in Recovery. */
+  readonly liveDatabase?: OpenedSqliteDatabase | null;
 }
 
 export interface ServiceContainer {
@@ -46,6 +68,9 @@ export interface ServiceContainer {
   readonly categories: CategoryService;
   readonly budgets: BudgetService;
   readonly reminders: ReminderService;
+  readonly backup: BackupService;
+  readonly csv: CsvService;
+  readonly restore: RestoreService;
 }
 
 /** Build all application services for one database handle and environment. */
@@ -56,6 +81,17 @@ export function createServiceContainer(deps: ServiceContainerDeps): ServiceConta
     ids: deps.ids,
     logger: deps.logger,
   };
+  const liveDatabase = deps.liveDatabase ?? null;
+  const buildRestoredContainer = (
+    prepared: PreparedAppDatabase,
+    opened: OpenedSqliteDatabase,
+  ): ServiceContainer =>
+    createServiceContainer({
+      ...deps,
+      db: createAppDatabase(prepared.connection),
+      liveDatabase: opened,
+    });
+
   return {
     database: deps.db,
     settings: createSettingsService(baseDeps),
@@ -63,6 +99,28 @@ export function createServiceContainer(deps: ServiceContainerDeps): ServiceConta
     categories: createCategoryService(baseDeps),
     budgets: createBudgetService(baseDeps),
     reminders: createReminderService({ ...baseDeps, notifications: deps.notifications }),
+    backup: createBackupService({
+      ...baseDeps,
+      fileExporter: deps.fileExporter,
+      appInfo: deps.appInfo,
+      exportsDirectory: APP_DIRECTORIES.exports,
+    }),
+    csv: createCsvService({
+      ...baseDeps,
+      fileExporter: deps.fileExporter,
+      exportsDirectory: APP_DIRECTORIES.exports,
+    }),
+    restore: createRestoreService({
+      clock: deps.clock,
+      ids: deps.ids,
+      logger: deps.logger,
+      opener: deps.opener,
+      fileStore: deps.fileStore,
+      filePicker: deps.filePicker,
+      liveDatabase,
+      liveDb: liveDatabase !== null ? deps.db : null,
+      buildRestoredContainer,
+    }),
   };
 }
 
@@ -77,6 +135,10 @@ export interface AppBootstrapDependencies {
   readonly ids: IdGenerator;
   readonly logger: OperationLogger;
   readonly notifications: NotificationScheduler;
+  readonly fileExporter: FileExporter;
+  readonly filePicker: FilePicker;
+  readonly fileStore: AppFileStore;
+  readonly appInfo: AppInfo;
 }
 
 export interface BootstrappedApp extends ServiceContainer {
@@ -89,10 +151,30 @@ export interface AppBootstrapper {
   bootstrap(): Promise<BootstrapOutcome>;
   /** Re-open the live database and rebuild the service container; never deletes data. */
   tryAgain(): Promise<BootstrapOutcome>;
+  /** Restore service for Recovery when the live database cannot be opened. */
+  createRecoveryRestore(): RestoreService;
 }
 
 export function createAppBootstrapper(dependencies: AppBootstrapDependencies): AppBootstrapper {
   const runner = createServiceRunner(dependencies);
+
+  const buildContainer = (
+    prepared: PreparedAppDatabase,
+    opened: OpenedSqliteDatabase,
+  ): ServiceContainer =>
+    createServiceContainer({
+      db: createAppDatabase(prepared.connection),
+      clock: dependencies.clock,
+      ids: dependencies.ids,
+      logger: dependencies.logger,
+      notifications: dependencies.notifications,
+      fileExporter: dependencies.fileExporter,
+      filePicker: dependencies.filePicker,
+      fileStore: dependencies.fileStore,
+      opener: dependencies.opener,
+      appInfo: dependencies.appInfo,
+      liveDatabase: opened,
+    });
 
   const attempt = (): Promise<BootstrapOutcome> =>
     runner.runFailureOnly(
@@ -118,19 +200,28 @@ export function createAppBootstrapper(dependencies: AppBootstrapDependencies): A
           return err(mapDbFailure(preparedResult.error));
         }
         const prepared = preparedResult.value;
-        const database = createAppDatabase(prepared.connection);
-        const container = createServiceContainer({
-          db: database,
-          clock: dependencies.clock,
-          ids: dependencies.ids,
-          logger: dependencies.logger,
-          notifications: dependencies.notifications,
-        });
+        const container = buildContainer(prepared, opened);
         return ok({ ...container, prepared });
       },
     );
 
-  return { bootstrap: attempt, tryAgain: attempt };
+  return {
+    bootstrap: attempt,
+    tryAgain: attempt,
+    createRecoveryRestore(): RestoreService {
+      return createRestoreService({
+        clock: dependencies.clock,
+        ids: dependencies.ids,
+        logger: dependencies.logger,
+        opener: dependencies.opener,
+        fileStore: dependencies.fileStore,
+        filePicker: dependencies.filePicker,
+        liveDatabase: null,
+        liveDb: null,
+        buildRestoredContainer: (prepared, opened) => buildContainer(prepared, opened),
+      });
+    },
+  };
 }
 
 /** One-shot bootstrap used by app root; call again (or use a bootstrapper) to retry. */

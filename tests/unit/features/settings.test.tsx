@@ -31,8 +31,10 @@ import {
   TEST_METRICS,
   createDeferred,
   createFakeRuntime,
+  createFakeSettings,
   makeAppFailure,
   renderWithProviders,
+  styleOf,
   type FakeRuntimeHarness,
   type FakeServiceOverrides,
 } from '../../helpers/ui';
@@ -216,7 +218,7 @@ describe('SettingsScreen', () => {
     jest.restoreAllMocks();
   });
 
-  it('renders Reminders, Appearance, Categories, About, and no P10/P11 rows', async () => {
+  it('renders Reminders, Appearance, Categories, Data backup row, About, and no Diagnostics row', async () => {
     await renderWithProviders(<SettingsScreen />, {
       appVersion: '2.1.0',
       buildNumber: 9,
@@ -227,19 +229,80 @@ describe('SettingsScreen', () => {
     expect(screen.getByText(en.settings.title)).toBeTruthy();
     expect(screen.getByText(en.settings.section.reminders)).toBeTruthy();
     expect(screen.getByText(en.settings.section.appearance)).toBeTruthy();
+    expect(screen.getByText(en.settings.section.data)).toBeTruthy();
     expect(screen.getByText(en.settings.section.about)).toBeTruthy();
     expect(screen.getByTestId('settings-about-version').props.children).toBe('Version 2.1.0 (9)');
     expect(screen.getByText(en.common.appName)).toBeTruthy();
     expect(screen.getByText(en.settings.about.tagline)).toBeTruthy();
     expect(screen.getByTestId('settings-categories-row')).toBeTruthy();
-    expect(screen.queryByTestId('settings-backup-row')).toBeNull();
+    expect(screen.getByTestId('settings-backup-row')).toBeTruthy();
     expect(screen.queryByTestId('settings-diagnostics-row')).toBeNull();
-    expect(screen.queryByText(en.settings.backup.rowTitle)).toBeNull();
     expect(screen.queryByText(en.settings.diagnostics.rowTitle)).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByText(en.settings.backup.never)).toBeTruthy();
+    });
 
     await fireEvent.press(screen.getByTestId('settings-categories-row'));
     expect(mockPush).toHaveBeenCalledWith('/settings/categories');
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByTestId('settings-backup-row'));
+    expect(mockPush).toHaveBeenCalledWith('/settings/backup');
   });
+
+  it.each([
+    {
+      label: 'never',
+      lastBackupAt: null,
+      lastBackupFileName: null,
+      expected: 'Never backed up. Back up your data.',
+      stale: true,
+    },
+    {
+      label: 'today',
+      lastBackupAt: '2026-12-17T06:00:00.000Z',
+      lastBackupFileName: 'pharsi-backup-20261217-114500.json',
+      expected: 'Last backup: today.',
+      stale: false,
+    },
+    {
+      label: 'yesterday',
+      lastBackupAt: '2026-12-16T06:00:00.000Z',
+      lastBackupFileName: 'pharsi-backup-20261216-114500.json',
+      expected: 'Last backup: yesterday.',
+      stale: false,
+    },
+    {
+      label: 'six days ago',
+      lastBackupAt: '2026-12-11T06:00:00.000Z',
+      lastBackupFileName: 'pharsi-backup-20261211-114500.json',
+      expected: 'Last backup: 6 days ago.',
+      stale: false,
+    },
+    {
+      label: 'seven days ago stale',
+      lastBackupAt: '2026-12-10T06:00:00.000Z',
+      lastBackupFileName: 'pharsi-backup-20261210-114500.json',
+      expected: 'Last backup: 7 days ago. Back up your data.',
+      stale: true,
+    },
+  ])(
+    'shows the Settings backup subtitle and warning color for $label',
+    async ({ lastBackupAt, lastBackupFileName, expected, stale }) => {
+      const harness = createFakeRuntime({
+        settings: createFakeSettings({ lastBackupAt, lastBackupFileName }),
+      });
+      const view = await renderWithProviders(<SettingsScreen />, { harness });
+      await waitFor(() => {
+        expect(screen.getByTestId('settings-backup-subtitle').props.children).toBe(expected);
+      });
+      const style = styleOf(screen.getByTestId('settings-backup-subtitle'));
+      expect(style.color).toBe(
+        stale ? colorsByTheme.light.warningText : colorsByTheme.light.textSecondary,
+      );
+      expect(screen.getByTestId('settings-backup-row').props.accessibilityHint).toBe(expected);
+      await view.unmount();
+    },
+  );
 
   it('shows the Off state and hides the time row when the preference is off', async () => {
     const env = makeReminderEnv({ reminderEnabled: false }, { kind: 'off' });

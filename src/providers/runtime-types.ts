@@ -6,8 +6,14 @@
 import type { LoggerHealth, LogReadResult } from '@/core/logger';
 import type { OperationLogger } from '@/core/operations';
 import type { LogIncidentRecord } from '@/domain/diagnostics';
+import type { IncidentNoticeView } from '@/copy/presenters';
 import type { ServiceContainer } from '@/services/app-bootstrap';
 import type { SettingsView } from '@/services/settings-service';
+
+export interface PendingToast {
+  readonly message: string;
+  readonly mascot?: boolean;
+}
 
 export type AppSettings = SettingsView['settings'];
 
@@ -47,4 +53,8 @@ export interface BootstrapRuntime {
   readonly appInfo: AppBuildInfo;
   readonly logDegraded: boolean;
   readonly getLogDegradedIncident?: () => LogIncidentRecord | null;
+  /** One-shot toast shown when the providers mount (for example after recovery restore). */
+  readonly pendingToast?: PendingToast;
+  /** One-shot non-blocking failure notice shown when the providers mount. */
+  readonly pendingGlobalNotice?: IncidentNoticeView;
 }

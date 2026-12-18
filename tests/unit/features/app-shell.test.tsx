@@ -1,4 +1,4 @@
-import { IncidentCode } from '@/domain/errors';
+import { IncidentCode, cancelled } from '@/domain/errors';
 import * as mockReact from 'react';
 import * as mockReactNative from 'react-native';
 import { Text } from 'react-native';
@@ -9,12 +9,14 @@ import { err, ok } from '@/domain/result';
 import type { AppBootstrapper, BootstrapOutcome, BootstrappedApp } from '@/services/app-bootstrap';
 import type { ReminderResponseOutcome } from '@/services/reminder-service';
 import type { ServiceResult } from '@/services/results';
+import type { RestoreService } from '@/services/restore-service';
 import { RootGate } from '@/features/app-shell/RootGate';
 import { resolveGateRoute } from '@/features/app-shell/gate';
 import {
   useAppBootstrap,
   type AppBootstrapPhase,
   type UseAppBootstrapDeps,
+  type UseAppBootstrapResult,
 } from '@/features/app-shell/useAppBootstrap';
 import { useNotificationResponses } from '@/features/app-shell/useNotificationResponses';
 import { useBootstrap } from '@/providers/bootstrap-context';
@@ -78,8 +80,18 @@ function makeBootstrapper(
     if (outcome === undefined) return Promise.reject(new Error('missing retry outcome'));
     return Promise.resolve(outcome);
   });
+  const recoveryRestore: RestoreService = {
+    pickAndValidateBackup: () => Promise.resolve(err(cancelled())),
+    prepareRestoreFromPickedFile: () => Promise.resolve(err(cancelled())),
+    applyRestore: () =>
+      Promise.resolve({
+        outcome: 'failed',
+        failure: makeAppFailure({ code: IncidentCode.UNEXPECTED_ERROR }),
+        recovery: { kind: 'unchanged' },
+      }),
+  };
   return {
-    bootstrapper: { bootstrap, tryAgain },
+    bootstrapper: { bootstrap, tryAgain, createRecoveryRestore: () => recoveryRestore },
     bootstrap,
     tryAgain,
   };
@@ -261,6 +273,80 @@ describe('useAppBootstrap', () => {
     });
   });
 
+  it('completes a Recovery restore into a ready runtime with pending toast/notice and can enter Recovery again', async () => {
+    const harness = createFakeRuntime();
+    const failure = makeAppFailure({ code: IncidentCode.DB_OPEN_FAILED, operation: 'app.startup' });
+    const { bootstrapper } = makeBootstrapper([err(failure)], []);
+    const restored = createFakeRuntime({
+      settings: {
+        themeMode: 'dark',
+        reminderEnabled: false,
+        onboardingCompletedAt: '2029-12-31T10:00:00.000Z',
+      },
+    });
+    const reminderFailure = makeAppFailure({
+      code: IncidentCode.REMINDER_SCHEDULE_FAILED,
+      operation: 'reminder.reconcile',
+    });
+    let captured: UseAppBootstrapResult | null = null;
+    function ResultProbe({ deps }: { readonly deps: UseAppBootstrapDeps }) {
+      const result = useAppBootstrap(deps);
+      mockReact.useEffect(() => {
+        captured = result;
+      }, [result]);
+      const label =
+        result.phase.status === 'ready'
+          ? `ready:${result.phase.runtime.settings.themeMode}`
+          : result.phase.status === 'recovery'
+            ? `recovery:${result.phase.failure.code}`
+            : 'loading';
+      return <mockReactNative.Text testID="phase">{label}</mockReactNative.Text>;
+    }
+    await render(
+      <SafeAreaProvider initialMetrics={TEST_METRICS}>
+        <ResultProbe deps={makeDeps(harness, bootstrapper)} />
+      </SafeAreaProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('phase').props.children).toBe('recovery:DB_OPEN_FAILED');
+    });
+    const hookResult = captured as unknown as UseAppBootstrapResult;
+    expect(hookResult.recoveryRestore).not.toBeNull();
+    await act(() => {
+      hookResult.completeRecoveryRestore({
+        outcome: 'restored',
+        container: restored.services,
+        settings: restored.settings,
+        reminder: err(reminderFailure),
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('phase').props.children).toBe('ready:dark');
+    });
+    const afterRestore = captured as unknown as UseAppBootstrapResult;
+    expect(afterRestore.phase.status).toBe('ready');
+    if (afterRestore.phase.status === 'ready') {
+      expect(afterRestore.phase.runtime.container).toBe(restored.services);
+      expect(afterRestore.phase.runtime.pendingToast).toEqual({
+        message: en.restore.restoredToast,
+        mascot: true,
+      });
+      expect(afterRestore.phase.runtime.pendingGlobalNotice?.code).toBe(
+        IncidentCode.REMINDER_SCHEDULE_FAILED,
+      );
+    }
+    const secondFailure = makeAppFailure({
+      code: IncidentCode.DB_INTEGRITY_CHECK_FAILED,
+      operation: 'app.startup',
+    });
+    await act(() => {
+      hookResult.enterRecovery(secondFailure);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('phase').props.children).toBe('recovery:DB_INTEGRITY_CHECK_FAILED');
+    });
+  });
+
   it('ignores retry before the bootstrapper exists', async () => {
     const harness = createFakeRuntime();
     const { bootstrapper, tryAgain } = makeBootstrapper([], []);
@@ -337,22 +423,37 @@ describe('RootGate', () => {
     await third.unmount();
   });
 
-  it('renders Recovery on bootstrap failure and Try again calls bootstrap retry', async () => {
+  it('renders Recovery with Restore/Try again on bootstrap failure, no Export diagnostics yet, and Try again retries bootstrap', async () => {
     const harness = createFakeRuntime();
     const onRetryBootstrap = jest.fn();
+    const onRecoveryRestored = jest.fn();
+    const recoveryRestore: RestoreService = {
+      pickAndValidateBackup: () => Promise.resolve(err(cancelled())),
+      prepareRestoreFromPickedFile: () => Promise.resolve(err(cancelled())),
+      applyRestore: () =>
+        Promise.resolve({
+          outcome: 'failed',
+          failure: makeAppFailure({ code: IncidentCode.UNEXPECTED_ERROR }),
+          recovery: { kind: 'unchanged' },
+        }),
+    };
     await renderGate({
       fontsLoaded: true,
       fontsSettled: true,
       phase: basePhase(harness),
       retrying: false,
       onRetryBootstrap,
+      recoveryRestore,
+      onRecoveryRestored,
     });
     expect(screen.getByTestId('recovery-screen')).toBeTruthy();
     expect(screen.getByText(en.recovery.title)).toBeTruthy();
     expect(screen.getByText(en.recovery.body)).toBeTruthy();
     expect(screen.getByText(/Code DB_MIGRATION_FAILED/)).toBeTruthy();
-    expect(screen.queryByText(en.recovery.restore)).toBeNull();
+    expect(screen.getByTestId('recovery-restore-button')).toBeTruthy();
+    expect(screen.getByText(en.recovery.restore)).toBeTruthy();
     expect(screen.queryByText(en.recovery.exportDiagnostics)).toBeNull();
+    expect(screen.queryByTestId('recovery-export-diagnostics-button')).toBeNull();
     await fireEvent.press(screen.getByTestId('recovery-try-again-button'));
     expect(onRetryBootstrap).toHaveBeenCalledTimes(1);
   });
