@@ -443,6 +443,44 @@ describe('useNotificationResponses', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
+  it('surfaces warm handled failures from the subscription as a global notice', async () => {
+    const failure = makeAppFailure({
+      code: IncidentCode.REMINDER_RESPONSE_HANDLING_FAILED,
+      operation: 'reminder.response',
+      incidentId: '77777777-7777-4777-8777-777777777777',
+    });
+    let handled: ((result: ServiceResult<ReminderResponseOutcome>) => void) | null = null;
+    const subscribeToNotificationResponses = jest.fn(
+      (
+        _nav: (url: string) => void | Promise<void>,
+        options?: { readonly onHandled?: (result: ServiceResult<ReminderResponseOutcome>) => void },
+      ) => {
+        handled = options?.onHandled ?? null;
+        return Promise.resolve(ok({ remove: jest.fn() }));
+      },
+    );
+    const harness = createFakeRuntime({
+      overrides: {
+        reminders: { subscribeToNotificationResponses },
+      },
+    });
+    function Observer() {
+      useNotificationResponses({ enabled: true, navigate: jest.fn() });
+      return <Text testID="observer">observer</Text>;
+    }
+    await renderWithProviders(<Observer />, { harness });
+    await waitFor(() => {
+      expect(subscribeToNotificationResponses).toHaveBeenCalledTimes(1);
+    });
+    await act(() => {
+      handled?.(err(failure));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('global-error-notice')).toBeTruthy();
+    });
+    expect(screen.getByText(/Code REMINDER_RESPONSE_HANDLING_FAILED/)).toBeTruthy();
+  });
+
   it('surfaces failure results and unexpected rejections as global notices', async () => {
     const failure = makeAppFailure({
       code: IncidentCode.REMINDER_RESPONSE_HANDLING_FAILED,

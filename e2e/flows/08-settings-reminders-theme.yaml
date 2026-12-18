@@ -1,0 +1,67 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- assertVisible:
+    id: 'settings-reminder-switch'
+    checked: true
+- assertVisible: 'Every day at 9:00 PM\.|Paused\. Notifications are blocked in Android settings\.'
+- assertVisible:
+    id: 'settings-reminder-time'
+- tapOn:
+    id: 'settings-reminder-switch'
+- assertVisible: 'Off.'
+- assertNotVisible:
+    id: 'settings-reminder-time'
+- tapOn:
+    id: 'settings-reminder-switch'
+- runFlow:
+    when:
+      visible: 'Allow'
+    commands:
+      - tapOn: 'Allow'
+- assertVisible: 'Every day at 9:00 PM\.|Paused\. Notifications are blocked in Android settings\.'
+- assertVisible:
+    id: 'settings-reminder-time'
+- scrollUntilVisible:
+    element:
+      id: 'settings-theme-dark'
+    direction: DOWN
+- tapOn:
+    id: 'settings-theme-dark'
+- assertVisible:
+    id: 'settings-theme-dark'
+    selected: true
+- takeScreenshot: 08-settings-theme-dark
+- stopApp
+- launchApp
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-theme-dark'
+    direction: DOWN
+- assertVisible:
+    id: 'settings-theme-dark'
+    selected: true
+- tapOn:
+    id: 'settings-theme-light'
+- assertVisible:
+    id: 'settings-theme-light'
+    selected: true
+- tapOn:
+    id: 'settings-theme-system'
+- assertVisible:
+    id: 'settings-theme-system'
+    selected: true

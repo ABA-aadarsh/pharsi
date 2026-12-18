@@ -1,8 +1,7 @@
 /**
- * Today screen (UX §5.2, FR-035). P5 delivers header/local date, real Today
- * and month queries, loading skeletons, ErrorState, the empty state, and a
- * basic populated summary/list. P6 finishes row navigation and P9 adds the
- * check-in card; the route already accepts the optional `checkIn` parameter.
+ * Today screen (UX §5.2, FR-035): header/local date, Today and month queries,
+ * loading skeletons, ErrorState, the empty state, populated summary/list, and
+ * the check-in card when the route carries `checkIn=1`.
  */
 import { StyleSheet, Text, View, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,6 +16,7 @@ import { useBootstrap } from '@/providers/bootstrap-context';
 import { useIncidentSheet } from '@/providers/IncidentSheetProvider';
 import { useGlobalNotice } from '@/providers/GlobalNoticeProvider';
 import { incidentViewFromUnknown } from '@/providers/query';
+import { useToast } from '@/providers/ToastProvider';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
 import { EmptyState } from '@/ui/EmptyState';
@@ -26,21 +26,23 @@ import { MoneyText } from '@/ui/MoneyText';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SectionLabel } from '@/ui/SectionLabel';
 import { SkeletonBlock } from '@/ui/Skeleton';
+import { CheckInCard } from './CheckInCard';
 import { MonthCard } from './MonthCard';
 import { useTodayQueries } from './useTodayQueries';
 
 export interface TodayScreenProps {
-  /** Accepted from `/today?checkIn=1`; the check-in card arrives in P9. */
+  /** Route query `/today?checkIn=1` enables the check-in card. */
   readonly checkIn?: boolean;
 }
 
-export function TodayScreen(_props: TodayScreenProps) {
+export function TodayScreen({ checkIn = false }: TodayScreenProps) {
   const theme = useTheme();
   const type = useTypography();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { showGlobalNotice } = useGlobalNotice();
   const { openIncident } = useIncidentSheet();
+  const { showToast } = useToast();
   const { localDate } = useBootstrap();
   const { todayQuery, monthQuery } = useTodayQueries();
   const colors = theme.colors;
@@ -69,6 +71,10 @@ export function TodayScreen(_props: TodayScreenProps) {
   };
   const handleOpenEntry = (entryId: string): void => {
     router.push(`/entry/${entryId}`);
+  };
+  const handleCheckInDone = (): void => {
+    showToast({ message: en.today.checkin.doneToast, mascot: true });
+    router.replace('/today');
   };
 
   return (
@@ -109,32 +115,52 @@ export function TodayScreen(_props: TodayScreenProps) {
             </View>
           ) : (
             <>
+              {checkIn ? (
+                <CheckInCard
+                  recordCount={todayView.entries.length}
+                  onAddExpense={handleAddExpense}
+                  onAddIncome={handleAddIncome}
+                  onDone={handleCheckInDone}
+                />
+              ) : null}
+
               <MonthCard view={monthView} onSetBudget={handleSetBudget} />
 
               {todayView.entries.length === 0 ? (
-                <EmptyState
-                  testID="today-empty-state"
-                  pose="peek"
-                  mascotSize={132}
-                  mascotAccessibilityLabel={en.a11y.mascot.peek}
-                  title={en.today.empty.title}
-                  body={en.today.empty.body}
-                >
-                  <Button
-                    label={en.today.empty.addExpense}
-                    variant="primary"
-                    fullWidth
-                    onPress={handleAddExpense}
-                    testID="today-add-expense-button"
+                checkIn ? (
+                  <EmptyState
+                    testID="today-empty-state"
+                    pose="peek"
+                    mascotSize={112}
+                    mascotAccessibilityLabel={en.a11y.mascot.peek}
+                    title={en.today.empty.title}
+                    body={en.today.empty.body}
                   />
-                  <Button
-                    label={en.today.empty.addIncome}
-                    variant="tonal"
-                    fullWidth
-                    onPress={handleAddIncome}
-                    testID="today-add-income-button"
-                  />
-                </EmptyState>
+                ) : (
+                  <EmptyState
+                    testID="today-empty-state"
+                    pose="peek"
+                    mascotSize={132}
+                    mascotAccessibilityLabel={en.a11y.mascot.peek}
+                    title={en.today.empty.title}
+                    body={en.today.empty.body}
+                  >
+                    <Button
+                      label={en.today.empty.addExpense}
+                      variant="primary"
+                      fullWidth
+                      onPress={handleAddExpense}
+                      testID="today-add-expense-button"
+                    />
+                    <Button
+                      label={en.today.empty.addIncome}
+                      variant="tonal"
+                      fullWidth
+                      onPress={handleAddIncome}
+                      testID="today-add-income-button"
+                    />
+                  </EmptyState>
+                )
               ) : (
                 <>
                   <Card testID="today-summary-card" style={styles.summaryCard}>

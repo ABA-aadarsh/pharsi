@@ -1,6 +1,7 @@
 /**
- * Settings route placeholder for P5: Categories row and About section only,
- * with no dead rows. P9 adds Reminders/Appearance and P10/P11 add Data rows.
+ * Settings root (UX §5.7, FR-070/071/073): Reminders, Appearance, Categories
+ * row, and About. Data rows (Backup & restore, Diagnostics) arrive in P10/P11
+ * with their destinations, so no dead links are rendered here.
  */
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -14,6 +15,8 @@ import { useBootstrap } from '@/providers/bootstrap-context';
 import { Card } from '@/ui/Card';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SectionLabel } from '@/ui/SectionLabel';
+import { AppearanceCard } from './AppearanceCard';
+import { ReminderCard } from './ReminderCard';
 
 export function SettingsScreen() {
   const theme = useTheme();
@@ -29,9 +32,20 @@ export function SettingsScreen() {
           styles.content,
           { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.xxxl },
         ]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <ScreenHeader title={en.settings.title} />
+
+        <View style={styles.section}>
+          <SectionLabel label={en.settings.section.reminders} />
+          <ReminderCard />
+        </View>
+
+        <View style={styles.section}>
+          <SectionLabel label={en.settings.section.appearance} />
+          <AppearanceCard />
+        </View>
 
         <View style={styles.section}>
           <Card compact style={styles.rowCard}>

@@ -55,6 +55,16 @@ export function settingsBackupSubtitle(ageDays: number | null): string {
   return formatCopy(en.settings.backup.recent, { age });
 }
 
+/** `{count} logged today. Anything else?` (Today check-in mode). */
+export function checkinRecordedText(count: number): string {
+  return formatCopy(en.today.checkin.some, { count: String(count) });
+}
+
+/** `Every day at {time}.` reminder status line (Settings). */
+export function reminderScheduledStatusText(hour: number, minute: number): string {
+  return formatCopy(en.settings.reminder.on, { time: reminderTimeText(hour, minute) });
+}
+
 /** `Version {version} ({build})`. */
 export function formatVersionLabel(version: string, buildNumber: number): string {
   return formatCopy(en.common.version, {
