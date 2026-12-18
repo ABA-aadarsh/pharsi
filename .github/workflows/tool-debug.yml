@@ -1,0 +1,45 @@
+name: Tool Debug
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Inspect aapt2 and apkanalyzer
+        run: |
+          set -u
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || true
+          ls "$ANDROID_HOME/build-tools" || true
+          ls "$ANDROID_HOME/cmdline-tools" || true
+          command -v aapt2 || true
+          command -v apkanalyzer || true
+          find "$ANDROID_HOME" -maxdepth 5 \( -name 'aapt2' -o -name 'apkanalyzer' -o -name 'aapt' \) 2>/dev/null | sort || true
+          curl -fsSL -o /tmp/sample.apk https://f-droid.org/F-Droid.apk || true
+          ls -l /tmp/sample.apk || true
+          while IFS= read -r t; do
+            echo "== $t version"
+            "$t" version 2>&1 | head -3 || true
+            echo "== $t dump"
+            set +e
+            "$t" dump badging /tmp/sample.apk > /tmp/aapt.out 2> /tmp/aapt.err
+            code=$?
+            set -u
+            echo "exit=$code"
+            head -5 /tmp/aapt.out || true
+            head -5 /tmp/aapt.err || true
+          done < <(find "$ANDROID_HOME" -type f -name aapt2 2>/dev/null | sort -V)
+          while IFS= read -r t; do
+            echo "== $t"
+            "$t" manifest application-id /tmp/sample.apk 2>&1 || true
+            "$t" manifest version-name /tmp/sample.apk 2>&1 || true
+            "$t" manifest version-code /tmp/sample.apk 2>&1 || true
+          done < <(find "$ANDROID_HOME" -type f -name apkanalyzer 2>/dev/null | sort -V)
