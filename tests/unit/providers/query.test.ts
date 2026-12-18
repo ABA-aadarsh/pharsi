@@ -42,6 +42,7 @@ describe('React Query configuration and keys', () => {
     expect(queryKeys.categories.all).toEqual(['categories']);
     expect(queryKeys.categories.list('expense')).toEqual(['categories', 'expense']);
     expect(queryKeys.categories.list()).toEqual(['categories']);
+    expect(queryKeys.categories.recent('expense')).toEqual(['categories', 'recent', 'expense']);
     expect(queryKeys.budgets.thisMonth(202612)).toEqual(['budgets', 'thisMonth', 202612]);
     expect(queryKeys.budgets.history('overall')).toEqual(['budgets', 'history', 'overall']);
     expect(queryKeys.budgets.editor('food')).toEqual(['budgets', 'editor', 'food']);

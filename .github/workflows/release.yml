@@ -98,14 +98,7 @@ jobs:
           PHARSI_KEYSTORE_PASSWORD: pharsi-ci-test-only
           PHARSI_KEY_ALIAS: pharsi
           PHARSI_KEY_PASSWORD: pharsi-ci-test-only
-        run: |
-          set -euo pipefail
-          npx expo prebuild --platform android --clean
-          chmod +x android/gradlew
-          (cd android && ./gradlew assembleRelease --no-daemon)
-          node scripts/verify-android-manifest.mjs
-          mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/pharsi-e2e-test.apk
+        run: bash e2e/build-android.sh
 
       - name: Run Maestro E2E flows on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -117,36 +110,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect
           script: |
-            set -eu
-            mkdir -p e2e-artifacts
-            adb install -r dist/pharsi-e2e-test.apk
-            curl -Ls "https://get.maestro.mobile.dev" | bash
-            export PATH="$HOME/.maestro/bin:$PATH"
-            maestro --version
-            adb shell mkdir -p /sdcard/Download
-            adb push e2e/fixtures/. /sdcard/Download/
-            set +e
-            maestro test e2e/flows
-            maestro_status=$?
-            set -e
-            if [ "$maestro_status" -ne 0 ]; then
-              adb logcat -d > e2e-artifacts/logcat.txt || true
-              cp -R "$HOME/.maestro/tests" e2e-artifacts/maestro || true
-              exit "$maestro_status"
-            fi
-            mkdir -p "$RUNNER_TEMP/e2e-downloads" e2e-artifacts/diagnostics
-            adb pull /sdcard/Download/. "$RUNNER_TEMP/e2e-downloads" >/dev/null || true
-            found=0
-            for f in "$RUNNER_TEMP"/e2e-downloads/pharsi-diagnostics-*.json; do
-              [ -e "$f" ] || continue
-              found=1
-              node scripts/verify-diagnostics-artifact.mjs "$f"
-              cp "$f" e2e-artifacts/diagnostics/
-            done
-            if [ "$found" -ne 1 ]; then
-              echo "No diagnostics export file found on device" >&2
-              exit 1
-            fi
+            bash e2e/run-android.sh dist/pharsi-e2e-test.apk
 
       - name: Delete throwaway CI test keystore
         if: always()

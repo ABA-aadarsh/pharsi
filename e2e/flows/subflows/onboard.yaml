@@ -1,0 +1,17 @@
+appId: com.pharsi.app
+---
+- assertVisible: 'Money, kept simple.'
+- assertVisible: 'Pharsi is a private money journal that lives on this phone. No account, no bank connection, and nothing leaves your phone unless you export it.'
+- assertVisible: 'Daily check-in'
+- assertVisible: '9:00 PM'
+- assertVisible: 'Start using Pharsi'
+- tapOn:
+    id: 'onboarding-start-button'
+- runFlow:
+    when:
+      visible: 'Allow'
+    commands:
+      - tapOn: 'Allow'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Today'

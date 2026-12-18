@@ -1,10 +1,8 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { en } from '@/copy/en';
 import { BottomTabBar } from '@/features/shell';
-import { HistoryScreen } from '@/features/history';
 import { BudgetsScreen } from '@/features/budgets';
 import { SettingsScreen } from '@/features/settings';
-import { AddPlaceholderScreen } from '@/features/add-entry';
 import { DiagnosticsPlaceholderScreen } from '@/features/diagnostics';
 import { renderThemed, renderWithProviders, styleOf } from '../../helpers/ui';
 
@@ -79,17 +77,8 @@ describe('P5 placeholder routes', () => {
     mockBack.mockClear();
   });
 
-  it('renders History and Budgets placeholders with headers and empty states', async () => {
-    const first = await renderWithProviders(
-      <>
-        <HistoryScreen />
-        <BudgetsScreen />
-      </>,
-    );
-    expect(screen.getByTestId('history-screen')).toBeTruthy();
-    expect(screen.getByText(en.history.title)).toBeTruthy();
-    expect(screen.getByText(en.history.empty.title)).toBeTruthy();
-    expect(screen.getByText(en.history.empty.body)).toBeTruthy();
+  it('renders the Budgets placeholder with header and empty state', async () => {
+    const first = await renderWithProviders(<BudgetsScreen />);
     expect(screen.getByTestId('budgets-screen')).toBeTruthy();
     expect(screen.getByText(en.budgets.title)).toBeTruthy();
     expect(screen.getByText(en.budgets.empty.title)).toBeTruthy();
@@ -105,18 +94,6 @@ describe('P5 placeholder routes', () => {
     expect(screen.getByText(en.common.appName)).toBeTruthy();
     expect(screen.getByTestId('settings-about-version').props.children).toBe('Version 1.0.0 (1)');
     expect(screen.getByText(en.settings.about.tagline)).toBeTruthy();
-  });
-
-  it('renders Add placeholder for expense/income with a working Close action', async () => {
-    const first = await renderWithProviders(<AddPlaceholderScreen />);
-    expect(screen.getByTestId('add-screen')).toBeTruthy();
-    expect(screen.getByText(en.add.title.newExpense)).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('add-close-button'));
-    expect(mockBack).toHaveBeenCalledTimes(1);
-    await first.unmount();
-
-    await renderWithProviders(<AddPlaceholderScreen kind="income" />);
-    expect(screen.getByText(en.add.title.newIncome)).toBeTruthy();
   });
 
   it('renders Diagnostics placeholder with a working back action', async () => {

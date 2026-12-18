@@ -1,0 +1,121 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible: 'Add expense'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-5'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: '−.*Rs.*250'
+- tapOn:
+    id: 'centered-add-button'
+- assertVisible: 'Add expense'
+- tapOn:
+    id: 'entry-kind-income'
+- assertVisible: 'Add income'
+- assertVisible:
+    id: 'category-chip-preset_income_salary'
+- assertVisible:
+    id: 'category-chip-preset_income_other'
+- assertNotVisible:
+    id: 'category-chip-preset_expense_food_drink'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_income_salary'
+- tapOn:
+    id: 'entry-note-input'
+- inputText: 'Bonus'
+- hideKeyboard
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Received today'
+- assertVisible:
+    id: 'today-received-total'
+    text: '\+.*Rs.*2,000'
+- assertVisible: 'Salary'
+- assertVisible: '\+.*Rs.*2,000'
+- tapOn: 'Salary'
+- assertVisible: 'Edit income'
+- assertVisible: 'Save changes'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-backspace'
+- tapOn:
+    id: 'keypad-key-2'
+- tapOn:
+    id: 'keypad-key-5'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- assertVisible:
+    id: 'add-amount-display'
+    text: 'Rs.*2,500'
+- tapOn:
+    id: 'entry-note-input'
+- eraseText: 5
+- inputText: 'Bonus adjusted'
+- hideKeyboard
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: '−.*Rs.*250'
+- assertVisible: '\+.*Rs.*2,500'
+- assertVisible: 'Bonus adjusted'
+- tapOn: 'Food & Drink'
+- assertVisible: 'Edit expense'
+- tapOn:
+    id: 'add-delete-button'
+- assertVisible: 'Delete this record?'
+- assertVisible: 'This cannot be undone.'
+- tapOn:
+    text: 'Delete'
+    below: 'This cannot be undone.'
+- assertVisible:
+    id: 'today-screen'
+- assertNotVisible: 'Food & Drink'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*0'
+- assertVisible:
+    id: 'today-received-total'
+    text: '\+.*Rs.*2,500'
+- tapOn: 'Salary'
+- assertVisible: 'Edit income'
+- tapOn:
+    id: 'add-delete-button'
+- assertVisible: 'Delete this record?'
+- tapOn:
+    text: 'Delete'
+    below: 'This cannot be undone.'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible: 'Nothing logged today'
+- assertNotVisible: 'Food & Drink'

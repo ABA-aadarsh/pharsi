@@ -1,0 +1,116 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- tapOn:
+    id: 'centered-add-button'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- tapOn:
+    id: 'keypad-key-5'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_expense_transport'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'centered-add-button'
+- tapOn:
+    id: 'entry-kind-income'
+- assertVisible: 'Add income'
+- tapOn:
+    id: 'keypad-key-1'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'keypad-key-0'
+- tapOn:
+    id: 'category-chip-preset_income_salary'
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*150'
+- assertVisible:
+    id: 'today-received-total'
+    text: '\+.*Rs.*1,000'
+- tapOn:
+    id: 'tab-history'
+- assertVisible:
+    id: 'history-screen'
+- assertVisible: 'History'
+- assertVisible:
+    id: 'history-month-label'
+    text: '.* 20[0-9]{2}'
+- assertVisible:
+    id: 'history-summary-spent'
+    text: 'Rs.*150'
+- assertVisible:
+    id: 'history-summary-received'
+    text: 'Rs.*1,000'
+- tapOn:
+    id: 'history-filter-type-expenses'
+- assertVisible: '−.*Rs.*100'
+- assertVisible: '−.*Rs.*50'
+- assertNotVisible: '\+.*Rs.*1,000'
+- tapOn:
+    id: 'history-filter-type-income'
+- assertVisible: '\+.*Rs.*1,000'
+- assertNotVisible: '−.*Rs.*100'
+- assertNotVisible: '−.*Rs.*50'
+- tapOn:
+    id: 'history-filter-type-all'
+- assertVisible: '−.*Rs.*100'
+- assertVisible: '−.*Rs.*50'
+- assertVisible: '\+.*Rs.*1,000'
+- tapOn:
+    id: 'history-filter-category-preset_expense_transport'
+- assertVisible: '−.*Rs.*50'
+- assertNotVisible: '−.*Rs.*100'
+- assertNotVisible: '\+.*Rs.*1,000'
+- assertVisible:
+    id: 'history-summary-spent'
+    text: 'Rs.*150'
+- assertVisible:
+    id: 'history-summary-received'
+    text: 'Rs.*1,000'
+- tapOn:
+    id: 'history-filter-type-expenses'
+- tapOn:
+    id: 'history-filter-category-preset_income_salary'
+- assertVisible: 'Nothing matches these filters.'
+- assertVisible:
+    id: 'history-clear-filters'
+- tapOn:
+    id: 'history-clear-filters'
+- assertVisible: '−.*Rs.*100'
+- assertVisible: '−.*Rs.*50'
+- assertVisible: '\+.*Rs.*1,000'
+- tapOn:
+    id: 'history-filter-category-all'
+- assertVisible: '−.*Rs.*100'
+- assertVisible: '−.*Rs.*50'
+- assertVisible: '\+.*Rs.*1,000'
+- assertVisible:
+    id: 'history-next-month'
+    enabled: false

@@ -30,6 +30,7 @@ export const queryKeys = {
     all: ['categories'] as const,
     list: (kind?: string) =>
       kind === undefined ? (['categories'] as const) : (['categories', kind] as const),
+    recent: (kind: string) => ['categories', 'recent', kind] as const,
   },
   budgets: {
     all: ['budgets'] as const,

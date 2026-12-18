@@ -282,4 +282,72 @@ describe('TodayScreen', () => {
     expect(screen.getByText('Salary')).toBeTruthy();
     expect(screen.queryByText(en.today.empty.title)).toBeNull();
   });
+
+  it('shows signed expense rows in service order, hides zero received line, and navigates to edit', async () => {
+    const food = makeCategory();
+    const transport = makeCategory({
+      id: 'preset_expense_transport',
+      name: 'Transport',
+      nameKey: 'transport',
+      iconKey: 'bus',
+      colorKey: 'sky',
+      sortOrder: 2,
+    });
+    const newer = makeEntry({
+      id: 'entry-newer',
+      amountMinor: minor(25000),
+      createdAt: '2026-12-17T11:00:00.000Z',
+      updatedAt: '2026-12-17T11:00:00.000Z',
+    });
+    const older = makeEntry({
+      id: 'entry-older',
+      amountMinor: minor(5000),
+      categoryId: transport.id,
+      createdAt: '2026-12-17T09:00:00.000Z',
+      updatedAt: '2026-12-17T09:00:00.000Z',
+    });
+    await renderWithProviders(<TodayScreen />, {
+      overrides: {
+        entries: {
+          getTodayView: () =>
+            Promise.resolve(
+              ok(
+                emptyToday(
+                  [
+                    { entry: newer, category: food },
+                    { entry: older, category: transport },
+                  ],
+                  { spent: minor(30000), received: ZERO_MINOR },
+                ),
+              ),
+            ),
+        },
+        budgets: { getThisMonthView: () => Promise.resolve(ok(month())) },
+      },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('today-summary-card')).toBeTruthy();
+    });
+    expect(screen.getByText('−\u00a0Rs\u00a0250')).toBeTruthy();
+    expect(screen.getByText('−\u00a0Rs\u00a050')).toBeTruthy();
+    expect(screen.queryByText(en.today.summary.receivedToday)).toBeNull();
+    const rowIDs = screen.getAllByTestId(/^today-entry-/).map((node) => String(node.props.testID));
+    expect(rowIDs).toEqual(['today-entry-entry-newer', 'today-entry-entry-older']);
+    await fireEvent.press(screen.getByTestId('today-entry-entry-newer'));
+    expect(mockPush).toHaveBeenCalledWith('/entry/entry-newer');
+  });
+
+  it('keeps check-in mode inactive in P6 while accepting the route parameter', async () => {
+    await renderWithProviders(<TodayScreen checkIn />, {
+      overrides: {
+        entries: { getTodayView: () => Promise.resolve(ok(emptyToday())) },
+        budgets: { getThisMonthView: () => Promise.resolve(ok(month())) },
+      },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(en.today.empty.title)).toBeTruthy();
+    });
+    expect(screen.queryByText(en.today.checkin.title)).toBeNull();
+    expect(screen.queryByTestId('today-checkin-card')).toBeNull();
+  });
 });

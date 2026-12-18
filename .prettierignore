@@ -11,3 +11,4 @@ assets/
 package-lock.json
 *.tsbuildinfo
 expo-env.d.ts
+e2e/*.sh

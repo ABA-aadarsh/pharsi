@@ -67,6 +67,9 @@ export function TodayScreen(_props: TodayScreenProps) {
   const handleAddIncome = (): void => {
     router.push('/add?kind=income');
   };
+  const handleOpenEntry = (entryId: string): void => {
+    router.push(`/entry/${entryId}`);
+  };
 
   return (
     <View testID="today-screen" style={[styles.root, { backgroundColor: colors.background }]}>
@@ -161,7 +164,15 @@ export function TodayScreen(_props: TodayScreenProps) {
                   <View style={styles.entriesSection}>
                     <SectionLabel label={en.today.entries.title} />
                     {todayView.entries.map((view) => (
-                      <EntryRow key={view.entry.id} entry={view.entry} category={view.category} />
+                      <EntryRow
+                        key={view.entry.id}
+                        entry={view.entry}
+                        category={view.category}
+                        onPress={() => {
+                          handleOpenEntry(view.entry.id);
+                        }}
+                        testID={`today-entry-${view.entry.id}`}
+                      />
                     ))}
                   </View>
                 </>

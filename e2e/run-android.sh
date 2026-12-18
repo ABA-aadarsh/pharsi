@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Run Maestro Android E2E flows against a release-mode APK with embedded JS.
+# Usage: e2e/run-android.sh [apk-path]
+# Installs the APK, installs Maestro when missing, pushes synthetic fixtures,
+# runs every top-level flow in e2e/flows, and collects synthetic artifacts.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+APK_PATH="${1:-${PHARSI_E2E_APK_PATH:-dist/pharsi-e2e-test.apk}}"
+if [ ! -f "$APK_PATH" ]; then
+  echo "APK not found: $APK_PATH" >&2
+  exit 1
+fi
+
+ARTIFACTS_DIR="$ROOT_DIR/e2e-artifacts"
+mkdir -p "$ARTIFACTS_DIR"
+
+if ! command -v adb >/dev/null 2>&1; then
+  echo "adb is required to install the APK and run Android E2E flows" >&2
+  exit 1
+fi
+
+adb install -r "$APK_PATH"
+
+export PATH="$HOME/.maestro/bin:$PATH"
+if ! command -v maestro >/dev/null 2>&1; then
+  curl -Ls "https://get.maestro.mobile.dev" | bash
+fi
+maestro --version
+
+if [ -d e2e/fixtures ]; then
+  adb shell mkdir -p /sdcard/Download
+  if [ -n "$(find e2e/fixtures -maxdepth 1 -type f -print -quit)" ]; then
+    adb push e2e/fixtures/. /sdcard/Download/ >/dev/null
+  fi
+fi
+
+collect_maestro_artifacts() {
+  if [ -d "$HOME/.maestro/tests" ]; then
+    mkdir -p "$ARTIFACTS_DIR/maestro"
+    cp -R "$HOME/.maestro/tests/." "$ARTIFACTS_DIR/maestro/" 2>/dev/null || true
+  fi
+}
+
+flows=()
+while IFS= read -r flow; do
+  flows+=("$flow")
+done < <(find e2e/flows -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) | sort)
+
+if [ "${#flows[@]}" -eq 0 ]; then
+  echo "No Maestro flows found in e2e/flows" >&2
+  exit 1
+fi
+
+maestro_status=0
+for flow in "${flows[@]}"; do
+  echo "Running $flow"
+  if ! maestro test "$flow"; then
+    maestro_status=1
+    break
+  fi
+done
+
+collect_maestro_artifacts
+
+if [ "$maestro_status" -ne 0 ]; then
+  adb logcat -d > "$ARTIFACTS_DIR/logcat.txt" 2>/dev/null || true
+  exit "$maestro_status"
+fi
+
+DOWNLOADS_DIR="${RUNNER_TEMP:-$ROOT_DIR}/e2e-downloads"
+rm -rf "$DOWNLOADS_DIR"
+mkdir -p "$DOWNLOADS_DIR" "$ARTIFACTS_DIR/diagnostics"
+adb pull /sdcard/Download/. "$DOWNLOADS_DIR" >/dev/null 2>&1 || true
+
+if [ -f scripts/verify-diagnostics-artifact.mjs ]; then
+  found=0
+  for file in "$DOWNLOADS_DIR"/pharsi-diagnostics-*.json; do
+    [ -e "$file" ] || continue
+    found=1
+    node scripts/verify-diagnostics-artifact.mjs "$file"
+    cp "$file" "$ARTIFACTS_DIR/diagnostics/"
+  done
+  if [ "$found" -ne 1 ]; then
+    echo "No diagnostics export file found on device" >&2
+    exit 1
+  fi
+fi
+
+collect_maestro_artifacts
+echo "Android E2E flows completed"
