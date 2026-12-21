@@ -61,6 +61,12 @@ const OPERATION_NAMES = [
   'global.uncaught',
   'global.unhandled_rejection',
   'react.render',
+  'capture.getSettings',
+  'capture.saveWatchedApps',
+  'capture.syncConfig',
+  'capture.listInstalledApps',
+  'capture.takeCapture',
+  'capture.consumeServiceFailures',
 ];
 
 const INCIDENT_CODES = [
@@ -96,6 +102,12 @@ const INCIDENT_CODES = [
   'REMINDER_CANCEL_FAILED',
   'REMINDER_RESPONSE_HANDLING_FAILED',
   'SYSTEM_SETTINGS_OPEN_FAILED',
+  'CAPTURE_STATUS_CHECK_FAILED',
+  'CAPTURE_APPS_LIST_FAILED',
+  'CAPTURE_SYNC_FAILED',
+  'CAPTURE_READ_FAILED',
+  'CAPTURE_PERMISSION_REQUEST_FAILED',
+  'CAPTURE_SERVICE_FAILED',
 ];
 
 const SAFE_PHASES = [
@@ -132,6 +144,7 @@ const SAFE_PHASES = [
   'build',
   'system_copy',
   'cleanup',
+  'capture',
 ];
 
 const SAFE_STEPS = [
@@ -162,6 +175,14 @@ const SAFE_STEPS = [
   'verify_temp',
   'save_copy',
   'cleanup_temp',
+  'config_sync',
+  'list_apps',
+  'take_capture',
+  'read_config',
+  'parse_notification',
+  'store_pending',
+  'post_notification',
+  'consume_service_health',
 ];
 
 const SAFE_REASONS = [
@@ -216,6 +237,7 @@ const SAFE_SOURCES = [
   'reminder',
   'notification',
   'global',
+  'capture',
 ];
 
 const SAFE_TRIGGERS = [

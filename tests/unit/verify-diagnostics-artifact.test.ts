@@ -432,4 +432,32 @@ describe('scripts/verify-diagnostics-artifact.mjs', () => {
     expect(missingFlagValue.status).toBe(1);
     expect(missingFlagValue.stderr).toContain('--require-code requires a value');
   });
+
+  it('accepts capture incident codes, operations, phases, steps, and sources', () => {
+    const document = clone(makeValidDocument());
+    const incidents = document.incidents as Record<string, unknown>[];
+    const captureIncident = makeIncidentRecord(1, {
+      code: 'CAPTURE_SYNC_FAILED',
+      operation: 'capture.syncConfig',
+      context: { phase: 'capture', step: 'config_sync', reason: 'unavailable', source: 'capture' },
+    });
+    incidents.unshift(captureIncident);
+    const result = runVerifier(document, ['--require-code', 'CAPTURE_SYNC_FAILED']);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const trace = clone(document);
+    const traceList = trace.trace as Record<string, unknown>[];
+    traceList.push(
+      makeTraceRecord(2, {
+        operation: 'capture.takeCapture',
+        event: 'step',
+        outcome: 'info',
+        durationMs: undefined,
+        context: { phase: 'capture', step: 'take_capture', source: 'capture' },
+      }),
+    );
+    delete (traceList[traceList.length - 1] as Record<string, unknown>).durationMs;
+    expect(runVerifier(trace).status).toBe(0);
+  });
 });

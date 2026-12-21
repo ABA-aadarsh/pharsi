@@ -1,5 +1,7 @@
 import { diagnosticsDocumentSchema, type DiagnosticsDocument } from '@/core/diagnostics-export';
-import { IncidentCode } from '@/domain/errors';
+import { mappedFailure, runOperation } from '@/core/operations';
+import { IncidentCode, type SafeContext } from '@/domain/errors';
+import { err } from '@/domain/result';
 import { getSettings } from '@/db/repositories/settings-repo';
 import { createAppBootstrapper } from '@/services/app-bootstrap';
 import {
@@ -92,7 +94,7 @@ describe('diagnostics service (data, real sql.js + fakes)', () => {
       const document = parsed as DiagnosticsDocument;
       expect(document.state.database).toEqual({
         status: 'ok',
-        schemaVersion: 1,
+        schemaVersion: 2,
         integrityCheck: 'ok',
       });
       expect(document.state.onboardingCompleted).toBe(true);
@@ -169,6 +171,81 @@ describe('diagnostics service (data, real sql.js + fakes)', () => {
         readStatus: 'ok',
         unwrittenIncidents: 0,
       });
+    } finally {
+      env.close();
+    }
+  });
+
+  it('exports capture failures with only allowlisted context and drops capture canaries', async () => {
+    const env = await createServiceEnv();
+    try {
+      const result = await runOperation(
+        {
+          logger: env.logger,
+          now: () => env.clock.now(),
+          newId: () => env.ids.newId(),
+          operation: 'capture.consumeServiceFailures',
+          source: 'capture',
+          context: { phase: 'capture' },
+        },
+        () =>
+          Promise.resolve(
+            err(
+              mappedFailure(IncidentCode.CAPTURE_SERVICE_FAILED, {
+                phase: 'capture',
+                step: 'parse_notification',
+                reason: 'os_error',
+                source: 'capture',
+                trigger: 'app_foreground',
+                packageName: 'com.canary.bank',
+                sourcePackage: 'com.canary.bank',
+                sourceAppLabel: 'CANARY BANK APP',
+                amount: 'CANARY_AMOUNT_9182.64',
+                notificationText: 'CANARY_PHRASE_7f3a9c2e',
+              } as unknown as SafeContext),
+            ),
+          ),
+      );
+      expect(result.ok).toBe(false);
+
+      const exported = await env.services.diagnostics.exportDiagnostics({
+        source: 'capture',
+        trigger: 'app_foreground',
+      });
+      if (!exported.ok)
+        throw new Error(`diagnostics export failed: ${serviceFailure(exported).code}`);
+      const request = env.fileExporter.requests[env.fileExporter.requests.length - 1];
+      if (request === undefined) throw new Error('missing diagnostics export request');
+      const parsed: unknown = JSON.parse(request.content);
+      expect(diagnosticsDocumentSchema.safeParse(parsed).success).toBe(true);
+      const document = parsed as DiagnosticsDocument;
+      expect(document.incidents).toHaveLength(1);
+      expect(document.incidents[0]).toMatchObject({
+        code: IncidentCode.CAPTURE_SERVICE_FAILED,
+        operation: 'capture.consumeServiceFailures',
+        context: {
+          phase: 'capture',
+          step: 'parse_notification',
+          reason: 'os_error',
+          source: 'capture',
+          trigger: 'app_foreground',
+        },
+      });
+      expect(Object.keys(document.incidents[0]?.context ?? {}).sort()).toEqual([
+        'phase',
+        'reason',
+        'source',
+        'step',
+        'trigger',
+      ]);
+      for (const canary of [
+        'com.canary.bank',
+        'CANARY BANK APP',
+        'CANARY_AMOUNT_9182.64',
+        'CANARY_PHRASE_7f3a9c2e',
+      ]) {
+        expect(request.content).not.toContain(canary);
+      }
     } finally {
       env.close();
     }

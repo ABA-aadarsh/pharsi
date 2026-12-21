@@ -1,5 +1,5 @@
 /**
- * Backup format v1 codec: strict Zod shape schema, domain/cross-field
+ * Backup format v1/v2 codec: strict Zod shape schemas, domain/cross-field
  * validation, version-newer detection, deterministic serialization, UTF-8
  * decoding, parsing, and size limits (backup spec §1, §4.1; domain spec §5).
  *
@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { IncidentCode, type SafeContext } from '@/domain/errors';
+import { MAX_CAPTURE_SOURCES, isValidCapturePackageName } from '@/domain/capture';
 import {
   MIN_LOCAL_DATE,
   addDays,
@@ -43,6 +44,7 @@ import {
   type BackupCategorySerializable,
   type BackupDocument,
   type BackupEntrySerializable,
+  type BackupFormatVersion,
   type BackupSerializeInput,
   type BackupValidationReason,
   type ValidatedBackup,
@@ -50,7 +52,7 @@ import {
 import { localFileTimestamp } from '@/core/filenames';
 
 export const BACKUP_MIME_TYPE = 'application/json';
-export const SUPPORTED_FORMAT_VERSION = 1 as const;
+export const SUPPORTED_FORMAT_VERSION = 2 as const;
 
 export { MAX_BACKUP_BYTES };
 export { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_VALIDATION_REASONS };
@@ -74,7 +76,7 @@ export interface BackupUnsupportedVersionError {
   readonly reason: 'unsupported_version';
   readonly path: string;
   readonly formatVersion: number;
-  readonly expectedFormatVersion: 1;
+  readonly expectedFormatVersion: typeof SUPPORTED_FORMAT_VERSION;
   readonly message: string;
 }
 
@@ -181,13 +183,25 @@ export function validateBackupByteLength(byteLength: number): Result<number, Bac
   return ok(byteLength);
 }
 
-/** Zod strict shape schema: exact keys and primitive types only. */
-const settingsShapeSchema = z.strictObject({
+/** Zod strict shape schemas: exact keys and primitive types only per version. */
+const settingsShapeSchemaV1 = z.strictObject({
   themeMode: z.string(),
   reminderEnabled: z.boolean(),
   reminderHour: z.number(),
   reminderMinute: z.number(),
   trackingStartedOn: z.string(),
+});
+
+// captureSources is validated semantically so every violation (missing,
+// wrong type, length, order, duplicates, invalid package) maps to the single
+// allowlisted invalid_settings failure at data.settings.captureSources.
+const settingsShapeSchemaV2 = z.strictObject({
+  themeMode: z.string(),
+  reminderEnabled: z.boolean(),
+  reminderHour: z.number(),
+  reminderMinute: z.number(),
+  trackingStartedOn: z.string(),
+  captureSources: z.unknown().optional(),
 });
 
 const categoryShapeSchema = z.strictObject({
@@ -225,21 +239,46 @@ const budgetShapeSchema = z.strictObject({
   updatedAt: z.string(),
 });
 
-const backupShapeSchema = z.strictObject({
+const backupShapeSchemaV1 = z.strictObject({
   format: z.string(),
   formatVersion: z.number(),
   exportedAt: z.string(),
   appVersion: z.string(),
   buildNumber: z.number(),
   data: z.strictObject({
-    settings: settingsShapeSchema,
+    settings: settingsShapeSchemaV1,
     categories: z.array(categoryShapeSchema),
     entries: z.array(entryShapeSchema),
     budgetVersions: z.array(budgetShapeSchema),
   }),
 });
 
-type BackupShape = z.infer<typeof backupShapeSchema>;
+const backupShapeSchemaV2 = z.strictObject({
+  format: z.string(),
+  formatVersion: z.number(),
+  exportedAt: z.string(),
+  appVersion: z.string(),
+  buildNumber: z.number(),
+  data: z.strictObject({
+    settings: settingsShapeSchemaV2,
+    categories: z.array(categoryShapeSchema),
+    entries: z.array(entryShapeSchema),
+    budgetVersions: z.array(budgetShapeSchema),
+  }),
+});
+
+type BackupShapeV1 = z.infer<typeof backupShapeSchemaV1>;
+type BackupShapeV2 = z.infer<typeof backupShapeSchemaV2>;
+type BackupShape = BackupShapeV1 | BackupShapeV2;
+
+interface RawSettingsShape {
+  readonly themeMode: string;
+  readonly reminderEnabled: boolean;
+  readonly reminderHour: number;
+  readonly reminderMinute: number;
+  readonly trackingStartedOn: string;
+  readonly captureSources?: unknown;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -249,7 +288,13 @@ function detectNewerFormatVersion(value: unknown): number | null {
   if (!isRecord(value)) return null;
   if (value.format !== BACKUP_FORMAT) return null;
   const version = value.formatVersion;
-  if (typeof version === 'number' && Number.isInteger(version) && version > 1) return version;
+  if (
+    typeof version === 'number' &&
+    Number.isInteger(version) &&
+    version > SUPPORTED_FORMAT_VERSION
+  ) {
+    return version;
+  }
   return null;
 }
 
@@ -341,7 +386,10 @@ function validateMeta(raw: BackupShape): BackupValidationError | null {
   if (raw.format !== BACKUP_FORMAT) {
     return validationFailure('schema', metaPath('format'));
   }
-  if (!Number.isSafeInteger(raw.formatVersion) || raw.formatVersion !== BACKUP_FORMAT_VERSION) {
+  if (
+    !Number.isSafeInteger(raw.formatVersion) ||
+    (raw.formatVersion !== 1 && raw.formatVersion !== 2)
+  ) {
     return validationFailure('schema', metaPath('formatVersion'));
   }
   if (!isValidUtcTimestamp(raw.exportedAt)) {
@@ -362,11 +410,34 @@ interface ValidatedSettings {
   readonly reminderHour: number;
   readonly reminderMinute: number;
   readonly trackingStartedOn: LocalDate;
+  readonly captureSources: readonly string[];
+}
+
+function validateCaptureSources(
+  rawSources: unknown,
+): Result<readonly string[], BackupValidationError> {
+  if (!Array.isArray(rawSources) || rawSources.length > MAX_CAPTURE_SOURCES) {
+    return err(validationFailure('invalid_settings', settingsPath('captureSources')));
+  }
+  const sources: string[] = [];
+  let previous: string | null = null;
+  for (const source of rawSources) {
+    if (typeof source !== 'string' || !isValidCapturePackageName(source)) {
+      return err(validationFailure('invalid_settings', settingsPath('captureSources')));
+    }
+    if (previous !== null && !(previous < source)) {
+      return err(validationFailure('invalid_settings', settingsPath('captureSources')));
+    }
+    previous = source;
+    sources.push(source);
+  }
+  return ok(sources);
 }
 
 function validateSettingsShape(
-  settings: BackupShape['data']['settings'],
+  settings: RawSettingsShape,
   maxDate: LocalDate,
+  formatVersion: BackupFormatVersion,
 ): Result<ValidatedSettings, BackupValidationError> {
   if (
     settings.themeMode !== 'system' &&
@@ -395,12 +466,18 @@ function validateSettingsShape(
     settingsPath('trackingStartedOn'),
   );
   if (!dateResult.ok) return dateResult;
+  const captureSourcesResult =
+    formatVersion === 2
+      ? validateCaptureSources(settings.captureSources)
+      : ok<readonly string[]>([]);
+  if (!captureSourcesResult.ok) return captureSourcesResult;
   return ok({
     themeMode: settings.themeMode,
     reminderEnabled: settings.reminderEnabled,
     reminderHour: settings.reminderHour,
     reminderMinute: settings.reminderMinute,
     trackingStartedOn: dateResult.value,
+    captureSources: captureSourcesResult.value,
   });
 }
 
@@ -710,7 +787,7 @@ function computeDateRange(entries: readonly Entry[]): ValidatedBackup['dateRange
 }
 
 /**
- * Strictly validate a parsed backup value for format version 1.
+ * Strictly validate a parsed backup value for format version 1 or 2.
  * A newer `formatVersion` with the right `format` is reported separately as
  * `unsupported_version` before any other validation.
  */
@@ -721,17 +798,20 @@ export function validateBackup(
   const newerVersion = detectNewerFormatVersion(value);
   if (newerVersion !== null) return err(unsupportedFailure(newerVersion));
 
-  const shapeResult = backupShapeSchema.safeParse(value);
+  const shapeSchema =
+    isRecord(value) && value.formatVersion === 1 ? backupShapeSchemaV1 : backupShapeSchemaV2;
+  const shapeResult = shapeSchema.safeParse(value);
   if (!shapeResult.success) {
     const firstIssue = shapeResult.error.issues[0];
     return err(validationFailure('schema', pathFromZodIssue(firstIssue?.path)));
   }
-  const raw = shapeResult.data;
+  const raw: BackupShape = shapeResult.data;
   const metaFailure = validateMeta(raw);
   if (metaFailure !== null) return err(metaFailure);
+  const formatVersion: BackupFormatVersion = raw.formatVersion === 2 ? 2 : 1;
 
   const maxDate = addDays(options.today, 1);
-  const settingsResult = validateSettingsShape(raw.data.settings, maxDate);
+  const settingsResult = validateSettingsShape(raw.data.settings, maxDate, formatVersion);
   if (!settingsResult.ok) return settingsResult;
   const categoriesResult = validateCategories(raw.data.categories, maxDate);
   if (!categoriesResult.ok) return categoriesResult;
@@ -747,7 +827,7 @@ export function validateBackup(
   const budgetVersions = budgetsResult.value;
   return ok({
     format: BACKUP_FORMAT,
-    formatVersion: BACKUP_FORMAT_VERSION,
+    formatVersion,
     exportedAt: raw.exportedAt,
     appVersion: raw.appVersion,
     buildNumber: raw.buildNumber,
@@ -830,6 +910,7 @@ export function buildBackupDocument(input: BackupSerializeInput): BackupDocument
         reminderHour: input.data.settings.reminderHour,
         reminderMinute: input.data.settings.reminderMinute,
         trackingStartedOn: input.data.settings.trackingStartedOn,
+        captureSources: [...input.data.settings.captureSources].sort(compareStrings),
       },
       categories: categories.map((category) => ({
         id: category.id,

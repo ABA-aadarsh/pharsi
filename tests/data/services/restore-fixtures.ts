@@ -27,6 +27,7 @@ export interface FixtureSettings {
   reminderHour: number;
   reminderMinute: number;
   trackingStartedOn: string;
+  captureSources?: string[];
 }
 
 export interface FixtureCategory {
@@ -83,7 +84,7 @@ const CATEGORY_TIME = '2029-12-20T10:00:00.000Z';
 export function makeBackupFixture(): BackupFixture {
   return {
     format: 'pharsi-backup',
-    formatVersion: 1,
+    formatVersion: 2,
     exportedAt: '2029-12-31T10:00:00.000Z',
     appVersion: '1.0.0',
     buildNumber: 1,
@@ -94,6 +95,7 @@ export function makeBackupFixture(): BackupFixture {
         reminderHour: 8,
         reminderMinute: 30,
         trackingStartedOn: '2029-12-20',
+        captureSources: ['com.example.bank', 'com.example.wallet'],
       },
       categories: [
         {
@@ -207,6 +209,13 @@ export function validateFixture(
     throw new Error(`Fixture invalid: ${result.error.kind} ${result.error.path}`);
   }
   return result.value;
+}
+
+export function makeV1BackupFixture(): BackupFixture {
+  const fixture = makeBackupFixture();
+  fixture.formatVersion = 1;
+  delete fixture.data.settings.captureSources;
+  return fixture;
 }
 
 export function emptyEntriesFixture(): BackupFixture {

@@ -68,6 +68,12 @@ export const OPERATION_NAMES = [
   'global.uncaught',
   'global.unhandled_rejection',
   'react.render',
+  'capture.getSettings',
+  'capture.saveWatchedApps',
+  'capture.syncConfig',
+  'capture.listInstalledApps',
+  'capture.takeCapture',
+  'capture.consumeServiceFailures',
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];

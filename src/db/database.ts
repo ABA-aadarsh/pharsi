@@ -21,7 +21,7 @@ import { APP_MIGRATIONS, type AppMigration } from '@/db/migrations';
 import { parseSettingsRecord, type AppSettings } from '@/db/repositories/settings-repo';
 import * as schema from '@/db/schema';
 
-export const APP_SCHEMA_VERSION = 1;
+export const APP_SCHEMA_VERSION = 2;
 
 export type SqliteValue = string | number | null | Uint8Array;
 

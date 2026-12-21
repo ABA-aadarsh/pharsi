@@ -2,6 +2,7 @@ import { APP_DIRECTORIES, createPlatformFailure, type FileExporter } from '@/pla
 import { cancelled, IncidentCode } from '@/domain/errors';
 import { createEntry } from '@/db/repositories/entries-repo';
 import { getSettings } from '@/db/repositories/settings-repo';
+import { replaceCaptureSources } from '@/db/repositories/capture-repo';
 import { parseBackupText } from '@/core/backup-codec';
 import { ld } from '../helpers/fixtures';
 import { createServiceEnv, serviceFailure } from './helpers';
@@ -53,6 +54,8 @@ describe('backup service (data, real sql.js + fake FileExporter)', () => {
     expect(request.failureCode).toBe(IncidentCode.BACKUP_WRITE_FAILED);
     expect(request.content.startsWith('\uFEFF')).toBe(false);
     expect(request.content.endsWith('\n')).toBe(true);
+    expect(request.content).toContain('\n  "formatVersion": 2,');
+    expect(request.content).toContain('\n      "captureSources": []\n');
     expect(request.content).not.toContain('nameKey');
     expect(request.content).not.toContain('targetKey');
     expect(request.content).not.toContain('lastBackupAt');
@@ -62,6 +65,8 @@ describe('backup service (data, real sql.js + fake FileExporter)', () => {
     const parsed = parseBackupText(request.content, { today: TEST_TODAY });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
+      expect(parsed.value.formatVersion).toBe(2);
+      expect(parsed.value.data.settings.captureSources).toEqual([]);
       expect(parsed.value.counts.entries).toBe(1);
       expect(parsed.value.counts.categories).toBe(19);
       expect(parsed.value.exportedAt).toBe(FIXED_CLOCK_ISO);
@@ -83,6 +88,48 @@ describe('backup service (data, real sql.js + fake FileExporter)', () => {
           trace.outcome === 'ok',
       ),
     ).toBe(true);
+    env.close();
+  });
+
+  it('exports v2 with sorted watched capture sources and passes the v2 self-check', async () => {
+    const env = await createServiceEnv();
+    await seedOnboardedWithEntry(env);
+    const seeded = await replaceCaptureSources(env.db, {
+      packages: ['com.example.wallet', 'com.example.bank'],
+      nowUtc: FIXED_CLOCK_ISO,
+    });
+    if (!seeded.ok) throw new Error('capture source seed failed');
+
+    const result = await env.services.backup.exportBackup({ source: 'backup' });
+    if (!result.ok) throw new Error(`backup failed: ${serviceFailure(result).code}`);
+    expect(result.value.outcome).toBe('saved');
+    const request = env.fileExporter.requests[0];
+    if (request === undefined) throw new Error('missing export request');
+
+    const parsedJson = JSON.parse(request.content) as {
+      formatVersion: number;
+      data: { settings: { captureSources: string[] } };
+    };
+    expect(parsedJson.formatVersion).toBe(2);
+    expect(parsedJson.data.settings.captureSources).toEqual([
+      'com.example.bank',
+      'com.example.wallet',
+    ]);
+    expect(request.content).toContain(
+      '"captureSources": [\n        "com.example.bank",\n        "com.example.wallet"\n      ]',
+    );
+    expect(request.verify?.(request.content)).toBe(true);
+    const parsed = parseBackupText(request.content, { today: TEST_TODAY });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.formatVersion).toBe(2);
+      expect(parsed.value.data.settings.captureSources).toEqual([
+        'com.example.bank',
+        'com.example.wallet',
+      ]);
+    }
+    const logs = await env.logger.readLogs();
+    expect(logs.incidents).toHaveLength(0);
     env.close();
   });
 
@@ -182,8 +229,8 @@ describe('backup service (data, real sql.js + fake FileExporter)', () => {
   it('reports partial success and one incident when the timestamp update fails after save', async () => {
     const env = await createServiceEnv();
     await seedOnboardedWithEntry(env);
-    // Let the four snapshot reads succeed, then fail the timestamp update query.
-    env.failQueryAfter(4, new Error('SQLITE_IOERR: disk I/O error'));
+    // Let the five snapshot reads succeed, then fail the timestamp update query.
+    env.failQueryAfter(5, new Error('SQLITE_IOERR: disk I/O error'));
 
     const result = await env.services.backup.exportBackup({ source: 'backup' });
     if (!result.ok) throw new Error('partial success must not be a failed result');

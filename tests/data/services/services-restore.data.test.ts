@@ -5,6 +5,8 @@ import { getSettings } from '@/db/repositories/settings-repo';
 import { createEntry as repoCreateEntry, getEntryById } from '@/db/repositories/entries-repo';
 import { listCategories } from '@/db/repositories/categories-repo';
 import { listBudgetVersionsForExport, setBudget } from '@/db/repositories/budgets-repo';
+import { getCaptureConfig, replaceCaptureSources } from '@/db/repositories/capture-repo';
+import { captureSources } from '@/db/schema';
 import { OVERALL_TARGET } from '@/domain/budgets';
 import { sanitizePickedDisplayName } from '@/services/restore-service';
 import type { ServiceContainer } from '@/services/app-bootstrap';
@@ -12,6 +14,7 @@ import {
   backupContent,
   emptyEntriesFixture,
   makeBackupFixture,
+  makeV1BackupFixture,
   pickedFromFixture,
   uuid,
   validateFixture,
@@ -80,6 +83,11 @@ async function seedOldData(env: RestoreTestEnv): Promise<void> {
     newVersionId: uuid(501),
   });
   if (!budget.ok) throw new Error('old budget seed failed');
+  const sources = await replaceCaptureSources(env.db, {
+    packages: ['com.example.old'],
+    nowUtc: '2030-01-01T09:02:00.000Z',
+  });
+  if (!sources.ok) throw new Error('old capture source seed failed');
 }
 
 describe('restore service pick + preview validation (data)', () => {
@@ -284,7 +292,7 @@ describe('restore service pick + preview validation (data)', () => {
   it('rejects a newer formatVersion before validation with RESTORE_UNSUPPORTED_VERSION', async () => {
     const env = await createRestoreTestEnv();
     const fixture = makeBackupFixture();
-    fixture.formatVersion = 2;
+    fixture.formatVersion = 3;
     env.filePicker.setNextOutcome(pickerOutcome(backupContent(fixture), 'future.json'));
     const result = await env.container.restore.pickAndValidateBackup();
     if (result.ok) throw new Error('expected unsupported version');
@@ -296,14 +304,108 @@ describe('restore service pick + preview validation (data)', () => {
     expect(result.error.context).toMatchObject({
       phase: 'version_check',
       reason: 'unsupported_version',
-      formatVersion: 2,
-      expectedFormatVersion: 1,
+      formatVersion: 3,
+      expectedFormatVersion: 2,
     });
     expectSafeContext(result.error.context);
     const logs = await env.logger.readLogs();
     expect(logs.incidents).toHaveLength(1);
     expect(logs.incidents[0]?.code).toBe(IncidentCode.RESTORE_UNSUPPORTED_VERSION);
     env.cleanup();
+  });
+
+  it('validates and restores a v1 backup with an empty watched-app list', async () => {
+    const env = await createRestoreTestEnv();
+    const fixture = makeV1BackupFixture();
+    env.filePicker.setNextOutcome(pickerOutcome(backupContent(fixture), 'v1.json'));
+    const picked = await env.container.restore.pickAndValidateBackup();
+    if (!picked.ok) throw new Error('expected v1 valid backup');
+    expect(picked.value.backup.formatVersion).toBe(1);
+    expect(picked.value.backup.data.settings.captureSources).toEqual([]);
+
+    await seedOldData(env);
+    const outcome = await env.container.restore.applyRestore(
+      picked.value.backup,
+      picked.value.pickedDisplayName,
+    );
+    expect(outcome.outcome).toBe('restored');
+    if (outcome.outcome !== 'restored') throw new Error('expected v1 restore success');
+    const sources = await getCaptureConfig(outcome.container.database);
+    if (!sources.ok) throw new Error('capture config query failed');
+    expect(sources.value.sourcePackages).toEqual([]);
+    const restored = await getEntryById(outcome.container.database, uuid(200));
+    if (!restored.ok) throw new Error('entry query failed');
+    expect(restored.value).not.toBeNull();
+    env.cleanup();
+  });
+
+  it('rejects invalid v2 captureSources with allowlisted reason/path and no value leakage', async () => {
+    const cases: readonly {
+      readonly label: string;
+      readonly mutate: (fixture: ReturnType<typeof makeBackupFixture>) => void;
+      readonly canary?: string;
+    }[] = [
+      {
+        label: 'missing key',
+        mutate: (fixture) => {
+          delete fixture.data.settings.captureSources;
+        },
+      },
+      {
+        label: 'unsorted array',
+        mutate: (fixture) => {
+          fixture.data.settings.captureSources = ['com.example.wallet', 'com.example.bank'];
+        },
+      },
+      {
+        label: 'duplicate entries',
+        mutate: (fixture) => {
+          fixture.data.settings.captureSources = ['com.example.bank', 'com.example.bank'];
+        },
+      },
+      {
+        label: 'invalid package',
+        mutate: (fixture) => {
+          fixture.data.settings.captureSources = ['CANARY-BAD-PACKAGE'];
+        },
+        canary: 'CANARY-BAD-PACKAGE',
+      },
+      {
+        label: 'own package',
+        mutate: (fixture) => {
+          fixture.data.settings.captureSources = ['com.pharsi.app'];
+        },
+      },
+      {
+        label: 'more than 100 sources',
+        mutate: (fixture) => {
+          fixture.data.settings.captureSources = Array.from(
+            { length: 101 },
+            (_, index) => `com.example.app${String(index).padStart(3, '0')}`,
+          );
+        },
+      },
+    ];
+    for (const testCase of cases) {
+      const env = await createRestoreTestEnv();
+      const fixture = makeBackupFixture();
+      testCase.mutate(fixture);
+      env.filePicker.setNextOutcome(pickerOutcome(backupContent(fixture), 'bad-sources.json'));
+      const result = await env.container.restore.pickAndValidateBackup();
+      if (result.ok) throw new Error(`expected validation failure: ${testCase.label}`);
+      expect(result.error).toMatchObject({
+        kind: 'failure',
+        code: IncidentCode.RESTORE_VALIDATION_FAILED,
+      });
+      if (result.error.kind !== 'failure') throw new Error('expected failure');
+      expect(result.error.context.reason).toBe('invalid_settings');
+      expect(result.error.context.path).toBe('data.settings.captureSources');
+      expectSafeContext(result.error.context);
+      const logsText = JSON.stringify(await env.logger.readLogs());
+      if (testCase.canary !== undefined) expect(logsText).not.toContain(testCase.canary);
+      expect(logsText).not.toContain('"com.example.wallet"');
+      env.cleanup();
+    }
   });
 
   it.each([
@@ -562,6 +664,19 @@ describe('restore service apply success (data, temp files + sql.js)', () => {
       'preset_expense_food_drink',
     ]);
 
+    const sources = await getCaptureConfig(newContainer.database);
+    if (!sources.ok) throw new Error('capture config query failed');
+    expect(sources.value.sourcePackages).toEqual(['com.example.bank', 'com.example.wallet']);
+    const sourceRows = await newContainer.database.select().from(captureSources).all();
+    expect(
+      sourceRows
+        .map((row) => ({ packageName: row.packageName, addedAt: row.addedAt }))
+        .sort((a, b) => (a.packageName < b.packageName ? -1 : 1)),
+    ).toEqual([
+      { packageName: 'com.example.bank', addedAt: '2030-01-01T10:00:00.000Z' },
+      { packageName: 'com.example.wallet', addedAt: '2030-01-01T10:00:00.000Z' },
+    ]);
+
     expect(await dbFileNames(env.store)).toEqual([databaseFileName()]);
     const logs = await env.logger.readLogs();
     expect(logs.incidents).toHaveLength(0);
@@ -701,6 +816,9 @@ describe('restore failure injection leaves the old database usable and visible',
     if (!settings.ok || settings.value === null) throw new Error('missing old settings');
     expect(settings.value.themeMode).toBe('system');
     expect(settings.value.trackingStartedOn).toBe('2030-01-01');
+    const oldSources = await getCaptureConfig(target.database);
+    if (!oldSources.ok) throw new Error('old capture config query failed');
+    expect(oldSources.value.sourcePackages).toEqual(['com.example.old']);
   }
 
   it('staging open failure returns RESTORE_STAGING_FAILED and keeps live data', async () => {
@@ -812,6 +930,32 @@ describe('restore failure injection leaves the old database usable and visible',
       phase: 'verify',
       expectedCount: 2,
       actualCount: 0,
+    });
+    expectSafeContext(outcome.failure.context);
+    await expectOldUsable(env);
+    expect(await dbFileNames(env.store)).toEqual([]);
+    env.cleanup();
+  });
+
+  it('staging count verification includes capture sources and reports expected/actual counts', async () => {
+    const env = await createRestoreTestEnv();
+    await seedOldData(env);
+    env.opener.wrapNextStagingConnection({
+      onQuery(sql, _params, rows) {
+        if (sql.includes('COUNT(*) AS count FROM capture_sources')) return [{ count: 1 }];
+        return rows;
+      },
+    });
+    const outcome = await env.container.restore.applyRestore(
+      validateFixture(makeBackupFixture()),
+      'stage-capture-count.json',
+    );
+    if (outcome.outcome !== 'failed') throw new Error('expected failure');
+    expect(outcome.failure.code).toBe(IncidentCode.RESTORE_STAGING_FAILED);
+    expect(outcome.failure.context).toMatchObject({
+      phase: 'verify',
+      expectedCount: 2,
+      actualCount: 1,
     });
     expectSafeContext(outcome.failure.context);
     await expectOldUsable(env);
@@ -1043,6 +1187,33 @@ describe('restore failure injection leaves the old database usable and visible',
     if (outcome.recovery.kind !== 'reopened') throw new Error('expected reopened');
     await expectOldUsable(env, outcome.recovery.container);
     expect(await dbFileNames(env.store)).toContain('pharsi.db');
+    env.cleanup();
+  });
+
+  it('verify capture source count mismatch reports expected/actual counts and rolls back', async () => {
+    const env = await createRestoreTestEnv();
+    await seedOldData(env);
+    env.opener.wrapNextLiveConnection({
+      onQuery(sql, _params, rows) {
+        if (sql.includes('COUNT(*) AS count FROM capture_sources')) return [{ count: 1 }];
+        return rows;
+      },
+    });
+    const outcome = await env.container.restore.applyRestore(
+      validateFixture(makeBackupFixture()),
+      'verify-capture-count-fail.json',
+    );
+    if (outcome.outcome !== 'failed') throw new Error('expected failure');
+    expect(outcome.failure.code).toBe(IncidentCode.RESTORE_VERIFY_FAILED);
+    expect(outcome.failure.context).toMatchObject({
+      phase: 'verify',
+      expectedCount: 2,
+      actualCount: 1,
+    });
+    expectSafeContext(outcome.failure.context);
+    expect(outcome.recovery.kind).toBe('reopened');
+    if (outcome.recovery.kind !== 'reopened') throw new Error('expected reopened');
+    await expectOldUsable(env, outcome.recovery.container);
     env.cleanup();
   });
 

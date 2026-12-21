@@ -667,6 +667,36 @@ export const incidentPresenters = {
     body: "Open your phone's Settings app and allow notifications for Pharsi manually.",
     summary: 'Opening Android app settings failed.',
   },
+  CAPTURE_STATUS_CHECK_FAILED: {
+    title: "Couldn't check message capture",
+    body: "Pharsi couldn't read notification permission status. Try again from Message capture.",
+    summary: 'Reading capture permission or native status failed.',
+  },
+  CAPTURE_APPS_LIST_FAILED: {
+    title: "Couldn't list your apps",
+    body: "Pharsi couldn't read the installed app list. Try again.",
+    summary: 'Listing installed launchable apps from Android failed.',
+  },
+  CAPTURE_SYNC_FAILED: {
+    title: 'Capture settings saved, but not active yet',
+    body: "Pharsi couldn't update the notification reader. Your settings are saved; try again from Message capture.",
+    summary: 'Mirroring capture configuration to the native listener store failed.',
+  },
+  CAPTURE_READ_FAILED: {
+    title: "Couldn't read that notification suggestion",
+    body: "The suggestion couldn't be opened. Nothing was saved to your records.",
+    summary: 'Reading or removing a pending capture from native storage failed.',
+  },
+  CAPTURE_PERMISSION_REQUEST_FAILED: {
+    title: "Couldn't ask for notification permission",
+    body: 'Allow notifications for Pharsi from Android settings, then try again.',
+    summary: 'Requesting notification permission from Message capture failed.',
+  },
+  CAPTURE_SERVICE_FAILED: {
+    title: 'Message capture had a problem',
+    body: 'Some payment notifications may not have been offered. Try again, and check Message capture settings if it keeps happening.',
+    summary: 'The notification listener caught an error while handling one or more notifications.',
+  },
 } as const satisfies Record<IncidentCode, IncidentPresenterCopy>;
 
 /** Replace `{name}` placeholders in a copy template with typed values. */

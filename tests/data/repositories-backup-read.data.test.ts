@@ -2,6 +2,7 @@ import { hasUserData, readBackupSnapshot } from '@/db/repositories/backup-read-r
 import { createEntry } from '@/db/repositories/entries-repo';
 import { setBudget } from '@/db/repositories/budgets-repo';
 import { completeOnboarding } from '@/db/repositories/settings-repo';
+import { replaceCaptureSources } from '@/db/repositories/capture-repo';
 import { IncidentCode } from '@/domain/errors';
 import { OVERALL_TARGET, categoryTarget } from '@/domain/budgets';
 import { isDbFailure, type DbFailure } from '@/db/errors';
@@ -128,6 +129,13 @@ describe('backup-read-repo', () => {
       }),
     );
 
+    await expectOk(
+      replaceCaptureSources(testDb.db, {
+        packages: ['com.example.wallet', 'com.example.bank'],
+        nowUtc: FIXED_NOW,
+      }),
+    );
+
     const snapshot = await expectOk(readBackupSnapshot(testDb.db));
     expect(snapshot.settings).toEqual({
       themeMode: 'dark',
@@ -136,6 +144,7 @@ describe('backup-read-repo', () => {
       reminderMinute: 30,
       trackingStartedOn: TODAY,
     });
+    expect(snapshot.captureSources).toEqual(['com.example.bank', 'com.example.wallet']);
 
     expect(snapshot.categories).toHaveLength(19);
     expect(snapshot.categories.slice(0, 13).every((category) => category.kind === 'expense')).toBe(
@@ -168,7 +177,7 @@ describe('backup-read-repo', () => {
     expect(queries[0]?.toLowerCase()).toBe('begin');
     expect(queries[queries.length - 1]?.toLowerCase()).toBe('commit');
     const selectCount = queries.filter((query) => query.toLowerCase().startsWith('select')).length;
-    expect(selectCount).toBe(4);
+    expect(selectCount).toBe(5);
   });
 
   it('reports user data presence for entries or budget versions only', async () => {

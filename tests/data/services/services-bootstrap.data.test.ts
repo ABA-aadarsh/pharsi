@@ -222,7 +222,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
     if (!result.ok) throw new Error(`expected bootstrap success: ${result.error.code}`);
     const app = result.value;
     expect(app.prepared).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       journalMode: 'wal',
       integrityCheck: 'quick_check',
       settings: {
@@ -235,7 +235,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
         trackingStartedOn: null,
       },
     });
-    expect(app.prepared.appliedMigrationTags).toHaveLength(1);
+    expect(app.prepared.appliedMigrationTags).toHaveLength(2);
     expect(app.database).toBeDefined();
     expect(typeof app.settings.getSettings).toBe('function');
     expect(typeof app.entries.getTodayView).toBe('function');
@@ -377,7 +377,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
 
     const retried = await bootstrapper.tryAgain();
     if (!retried.ok) throw new Error('expected tryAgain success');
-    expect(retried.value.prepared.schemaVersion).toBe(1);
+    expect(retried.value.prepared.schemaVersion).toBe(2);
     expect(temp.openCount()).toBe(2);
     logs = await logger.readLogs();
     expect(logs.incidents).toHaveLength(1);
@@ -395,7 +395,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
       context: {
         phase: 'version_check',
         schemaVersion: 999,
-        expectedSchemaVersion: 1,
+        expectedSchemaVersion: 2,
         reason: 'unsupported_version',
         source: 'startup',
       },

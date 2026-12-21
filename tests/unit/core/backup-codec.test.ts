@@ -1,6 +1,5 @@
 import {
   BACKUP_FORMAT,
-  BACKUP_FORMAT_VERSION,
   BACKUP_VALIDATION_REASONS,
   MAX_BACKUP_BYTES,
   backupErrorToSafeContext,
@@ -68,7 +67,7 @@ interface FixtureBudget {
 
 interface BackupFixture {
   format: typeof BACKUP_FORMAT;
-  formatVersion: typeof BACKUP_FORMAT_VERSION;
+  formatVersion: number;
   exportedAt: string;
   appVersion: string;
   buildNumber: number;
@@ -79,6 +78,7 @@ interface BackupFixture {
       reminderHour: number;
       reminderMinute: number;
       trackingStartedOn: string;
+      captureSources: string[];
     };
     categories: FixtureCategory[];
     entries: FixtureEntry[];
@@ -89,7 +89,7 @@ interface BackupFixture {
 function baseBackup(): BackupFixture {
   return {
     format: BACKUP_FORMAT,
-    formatVersion: BACKUP_FORMAT_VERSION,
+    formatVersion: 2,
     exportedAt: '2026-12-17T15:30:00.000Z',
     appVersion: '1.0.0',
     buildNumber: 1,
@@ -100,6 +100,7 @@ function baseBackup(): BackupFixture {
         reminderHour: 21,
         reminderMinute: 0,
         trackingStartedOn: '2026-12-17',
+        captureSources: [],
       },
       categories: [
         {
@@ -133,6 +134,14 @@ function baseBackup(): BackupFixture {
       budgetVersions: [],
     },
   };
+}
+
+function baseV1Backup(): Record<string, unknown> {
+  const record = asRecord(clone(baseBackup()));
+  record.formatVersion = 1;
+  const data = asRecord(record.data as object);
+  delete asRecord(data.settings as object).captureSources;
+  return record;
 }
 
 function baseEntry(): FixtureEntry {
@@ -207,15 +216,89 @@ describe('backup validation meta and version handling', () => {
     const result = validateBackup(baseBackup(), { today: TODAY });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.value.formatVersion).toBe(2);
     expect(result.value.data.categories).toHaveLength(2);
     expect(result.value.data.categories[0]?.nameKey).toBe('food & drink');
     expect(result.value.data.settings.trackingStartedOn).toBe('2026-12-17');
+    expect(result.value.data.settings.captureSources).toEqual([]);
     expect(result.value.counts).toEqual({ categories: 2, entries: 0, budgetVersions: 0 });
     expect(result.value.dateRange).toBeNull();
   });
 
-  it('detects formatVersion > 1 separately before full validation', () => {
-    const newer = { format: BACKUP_FORMAT, formatVersion: 2, unexpected: 'CANARY' };
+  it('validates v1 backups with a strict v1 shape and yields an empty capture source list', () => {
+    const v1 = baseV1Backup();
+    const result = validateBackup(v1, { today: TODAY });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.formatVersion).toBe(1);
+    expect(result.value.data.settings.captureSources).toEqual([]);
+
+    const v1WithSources = clone(v1);
+    const v1Data = asRecord(v1WithSources.data as object);
+    asRecord(v1Data.settings as object).captureSources = [];
+    expectValidationReason(v1WithSources, 'schema', { path: 'data.settings' });
+  });
+
+  it('validates v2 capture sources and rejects every violation at the safe path', () => {
+    const valid = clone(baseBackup());
+    valid.data.settings.captureSources = ['com.example.bank', 'com.example.wallet'];
+    const validated = validateBackup(valid, { today: TODAY });
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(validated.value.data.settings.captureSources).toEqual([
+        'com.example.bank',
+        'com.example.wallet',
+      ]);
+    }
+
+    const missing = clone(baseBackup());
+    delete asRecord(missing.data.settings).captureSources;
+    expectValidationReason(missing, 'invalid_settings', {
+      path: 'data.settings.captureSources',
+    });
+
+    const tooMany = clone(baseBackup());
+    tooMany.data.settings.captureSources = Array.from(
+      { length: 101 },
+      (_, index) => `com.example.app${String(index).padStart(3, '0')}`,
+    );
+    expectValidationReason(tooMany, 'invalid_settings', {
+      path: 'data.settings.captureSources',
+    });
+
+    const maxAllowed = clone(baseBackup());
+    maxAllowed.data.settings.captureSources = Array.from(
+      { length: 100 },
+      (_, index) => `com.example.app${String(index).padStart(3, '0')}`,
+    );
+    expect(validateBackup(maxAllowed, { today: TODAY }).ok).toBe(true);
+
+    const badSources: readonly unknown[] = [
+      'not-an-array',
+      ['com.example.wallet', 'com.example.bank'],
+      ['com.example.bank', 'com.example.bank'],
+      ['com.example.bank', 42],
+      ['CANARY-INVALID-PACKAGE'],
+      ['com.CANARY-ünïcode.bank'],
+      ['com.pharsi.app'],
+      ['com.example.bank.'],
+      ['com.example.bank '],
+      [`${'a'.repeat(64)}.${'b'.repeat(191)}`],
+    ];
+    for (const sources of badSources) {
+      const backup = clone(baseBackup());
+      asRecord(backup.data.settings).captureSources = sources;
+      const error = errorOf(backup);
+      expect(error.kind).toBe('validation');
+      if (error.kind !== 'validation') continue;
+      expect(error.reason).toBe('invalid_settings');
+      expect(error.path).toBe('data.settings.captureSources');
+      expect(JSON.stringify(error)).not.toContain('CANARY');
+    }
+  });
+
+  it('detects formatVersion > 2 separately before full validation', () => {
+    const newer = { format: BACKUP_FORMAT, formatVersion: 3, unexpected: 'CANARY' };
     const result = validateBackup(newer, { today: TODAY });
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -224,8 +307,8 @@ describe('backup validation meta and version handling', () => {
       code: 'RESTORE_UNSUPPORTED_VERSION',
       reason: 'unsupported_version',
       path: 'data.meta.formatVersion',
-      formatVersion: 2,
-      expectedFormatVersion: 1,
+      formatVersion: 3,
+      expectedFormatVersion: 2,
       message: 'The backup format version is newer than this app supports.',
     });
     expect(isBackupUnsupportedVersionError(result.error)).toBe(true);
@@ -235,8 +318,8 @@ describe('backup validation meta and version handling', () => {
       phase: 'version_check',
       reason: 'unsupported_version',
       path: 'data.meta.formatVersion',
-      formatVersion: 2,
-      expectedFormatVersion: 1,
+      formatVersion: 3,
+      expectedFormatVersion: 2,
     });
   });
 
@@ -322,6 +405,35 @@ describe('backup validation settings', () => {
     const extra = clone(baseBackup());
     asRecord(extra.data.settings).lastBackupAt = TS;
     expectValidationReason(extra, 'schema', { path: 'data.settings' });
+  });
+
+  it('strictly rejects unknown keys at top level, data, settings, and items', () => {
+    const topExtra = asRecord(clone(baseBackup()));
+    topExtra.CANARY_TOP = 'CANARY-VALUE';
+    expectValidationReason(topExtra, 'schema', { path: 'data.meta.root' });
+
+    const dataExtra = clone(baseBackup());
+    asRecord(dataExtra.data).CANARY_DATA = 'CANARY-VALUE';
+    expectValidationReason(dataExtra, 'schema', { path: 'data.root' });
+
+    const settingsExtra = clone(baseBackup());
+    asRecord(settingsExtra.data.settings).captureSourcesExtra = ['com.example.bank'];
+    expectValidationReason(settingsExtra, 'schema', { path: 'data.settings' });
+
+    const categoryExtra = clone(baseBackup());
+    asRecord(at(categoryExtra.data.categories, 0)).CANARY_ITEM = 'CANARY-VALUE';
+    expectValidationReason(categoryExtra, 'schema', { path: 'data.categories[0]' });
+
+    const entryExtra = clone(baseBackup());
+    entryExtra.data.entries.push({ ...baseEntry(), CANARY_ITEM: 'CANARY-VALUE' } as FixtureEntry);
+    expectValidationReason(entryExtra, 'schema', { path: 'data.entries[0]' });
+
+    const budgetExtra = clone(baseBackup());
+    budgetExtra.data.budgetVersions.push({
+      ...baseBudget(),
+      CANARY_ITEM: 'CANARY-VALUE',
+    } as FixtureBudget);
+    expectValidationReason(budgetExtra, 'schema', { path: 'data.budgetVersions[0]' });
   });
 
   it('enforces tracking date range and one-day time-zone tolerance', () => {
@@ -895,6 +1007,7 @@ describe('backup serialization and round-trip', () => {
       },
     );
     // Deliberately unsorted; export must sort deterministically.
+    backup.data.settings.captureSources = ['com.example.wallet', 'com.example.bank'];
     backup.data.categories.reverse();
     backup.data.entries.reverse();
     backup.data.budgetVersions.reverse();
@@ -905,7 +1018,11 @@ describe('backup serialization and round-trip', () => {
     const input = richBackup();
     const document = buildBackupDocument(input);
     expect(document.format).toBe('pharsi-backup');
-    expect(document.formatVersion).toBe(1);
+    expect(document.formatVersion).toBe(2);
+    expect(document.data.settings.captureSources).toEqual([
+      'com.example.bank',
+      'com.example.wallet',
+    ]);
     expect(
       document.data.categories.map((category) => [category.kind, category.sortOrder, category.id]),
     ).toEqual([
@@ -935,16 +1052,25 @@ describe('backup serialization and round-trip', () => {
     expect(text.charCodeAt(0)).not.toBe(0xfeff);
     expect(text.endsWith('\n')).toBe(true);
     expect(text).toContain('\n  "format": "pharsi-backup",');
+    expect(text).toContain('\n  "formatVersion": 2,');
+    expect(text).toContain('\n      "captureSources": [');
     expect(text).not.toContain('"nameKey"');
     expect(text).not.toContain('"targetKey"');
     expect(text).not.toContain('onboardingCompletedAt');
     expect(text).not.toContain('lastBackupAt');
     const parsed = JSON.parse(text) as ReturnType<typeof buildBackupDocument>;
     expect(parsed).toEqual(document);
+    expect(parsed.formatVersion).toBe(2);
+    expect(parsed.data.settings.captureSources).toEqual(['com.example.bank', 'com.example.wallet']);
 
     const validated = validateBackup(parsed, { today: TODAY });
     expect(validated.ok).toBe(true);
     if (!validated.ok) return;
+    expect(validated.value.formatVersion).toBe(2);
+    expect(validated.value.data.settings.captureSources).toEqual([
+      'com.example.bank',
+      'com.example.wallet',
+    ]);
     expect(validated.value.counts).toEqual({
       categories: 4,
       entries: 3,
@@ -968,7 +1094,31 @@ describe('backup serialization and round-trip', () => {
     expect(reexported).toBe(text);
     const revalidated = validateBackup(JSON.parse(reexported) as unknown, { today: TODAY });
     expect(revalidated.ok).toBe(true);
-    if (revalidated.ok) expect(reexported).toBe(serializeBackup(revalidated.value));
+    if (revalidated.ok) {
+      expect(reexported).toBe(serializeBackup(revalidated.value));
+      expect(revalidated.value.data.settings.captureSources).toEqual([
+        'com.example.bank',
+        'com.example.wallet',
+      ]);
+    }
+  });
+
+  it('serializes a validated v1 backup as current v2 with an empty capture source list', () => {
+    const v1Text = `${JSON.stringify(baseV1Backup(), null, 2)}\n`;
+    const validated = parseBackupText(v1Text, { today: TODAY });
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+    expect(validated.value.formatVersion).toBe(1);
+    expect(validated.value.data.settings.captureSources).toEqual([]);
+    const upgradedText = serializeBackup(validated.value);
+    expect(upgradedText).toContain('\n  "formatVersion": 2,');
+    expect(upgradedText).toContain('"captureSources": []');
+    const upgraded = parseBackupText(upgradedText, { today: TODAY });
+    expect(upgraded.ok).toBe(true);
+    if (upgraded.ok) {
+      expect(upgraded.value.formatVersion).toBe(2);
+      expect(upgraded.value.data.settings.captureSources).toEqual([]);
+    }
   });
 
   it('round-trips empty, archived, and boundary fixtures', () => {
@@ -1089,12 +1239,19 @@ describe('backup text and byte parsing', () => {
       });
     }
 
-    const validJsonInvalidBackup = parseBackupText('{"format":"pharsi-backup","formatVersion":2}', {
+    const futureJson = parseBackupText('{"format":"pharsi-backup","formatVersion":3}', {
       today: TODAY,
     });
-    expect(validJsonInvalidBackup.ok).toBe(false);
-    if (!validJsonInvalidBackup.ok) {
-      expect(validJsonInvalidBackup.error.kind).toBe('unsupported_version');
+    expect(futureJson.ok).toBe(false);
+    if (!futureJson.ok) {
+      expect(futureJson.error.kind).toBe('unsupported_version');
+    }
+    const v2MissingShape = parseBackupText('{"format":"pharsi-backup","formatVersion":2}', {
+      today: TODAY,
+    });
+    expect(v2MissingShape.ok).toBe(false);
+    if (!v2MissingShape.ok) {
+      expect(v2MissingShape.error.kind).toBe('validation');
     }
   });
 

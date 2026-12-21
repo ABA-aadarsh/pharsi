@@ -2,9 +2,11 @@
  * Drizzle SQLite schema for Pharsi (domain spec §6, §7).
  *
  * This file is the source of truth for the database structure. The generated
- * migration SQL in `drizzle/` mirrors this schema with the seed rows and
- * `PRAGMA user_version = 1` added. `src/db/schema.ts` never imports Expo or
- * React Native so it can be used by drizzle-kit and Node data tests.
+ * migration SQL in `drizzle/` mirrors this schema: `0000_init` adds the seed
+ * rows and `PRAGMA user_version = 1`, and `0001_capture_settings` adds
+ * `capture_sources` and `PRAGMA user_version = 2`. `src/db/schema.ts` never
+ * imports Expo or React Native so it can be used by drizzle-kit and Node data
+ * tests.
  */
 import { sql } from 'drizzle-orm';
 import {
@@ -168,6 +170,23 @@ export const budgetVersions = sqliteTable(
   ],
 );
 
+export const captureSources = sqliteTable(
+  'capture_sources',
+  {
+    packageName: text('package_name').primaryKey().notNull(),
+    addedAt: text('added_at').notNull(),
+  },
+  () => [
+    check('capture_sources_package_name_length_check', sql`length(package_name) BETWEEN 3 AND 255`),
+    check(
+      'capture_sources_package_name_chars_check',
+      sql`package_name NOT GLOB '*[^A-Za-z0-9_.]*'`,
+    ),
+    check('capture_sources_package_name_dot_check', sql`package_name LIKE '%.%'`),
+    check('capture_sources_package_name_not_own_check', sql`package_name <> 'com.pharsi.app'`),
+  ],
+);
+
 export type AppSettingsRow = typeof appSettings.$inferSelect;
 export type NewAppSettingsRow = typeof appSettings.$inferInsert;
 export type CategoryRow = typeof categories.$inferSelect;
@@ -176,3 +195,5 @@ export type EntryRow = typeof entries.$inferSelect;
 export type NewEntryRow = typeof entries.$inferInsert;
 export type BudgetVersionRow = typeof budgetVersions.$inferSelect;
 export type NewBudgetVersionRow = typeof budgetVersions.$inferInsert;
+export type CaptureSourceRow = typeof captureSources.$inferSelect;
+export type NewCaptureSourceRow = typeof captureSources.$inferInsert;

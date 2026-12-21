@@ -89,7 +89,7 @@ describe('database open and migration pipeline', () => {
       const opened = await expectOk(openAppDatabase(fresh.connection, { journalMode: 'memory' }));
       expect(opened).toMatchObject({
         schemaVersion: APP_SCHEMA_VERSION,
-        appliedMigrationTags: ['0000_init'],
+        appliedMigrationTags: ['0000_init', '0001_capture_settings'],
         journalMode: 'memory',
         integrityCheck: 'quick_check',
         settings: {
@@ -102,20 +102,20 @@ describe('database open and migration pipeline', () => {
           trackingStartedOn: null,
         },
       });
-      expect(queryValues(fresh.raw, 'PRAGMA user_version')[0]?.[0]).toBe(1);
+      expect(queryValues(fresh.raw, 'PRAGMA user_version')[0]?.[0]).toBe(2);
       expect(queryValues(fresh.raw, 'PRAGMA foreign_keys')[0]?.[0]).toBe(1);
       expect(
         (await fresh.connection.query('SELECT COUNT(*) AS count FROM __drizzle_migrations'))[0]
           ?.count,
-      ).toBe(1);
+      ).toBe(2);
 
       const reopened = await expectOk(openAppDatabase(fresh.connection, { journalMode: 'memory' }));
       expect(reopened.appliedMigrationTags).toEqual([]);
-      expect(reopened.schemaVersion).toBe(1);
+      expect(reopened.schemaVersion).toBe(2);
       expect(
         (await fresh.connection.query('SELECT COUNT(*) AS count FROM __drizzle_migrations'))[0]
           ?.count,
-      ).toBe(1);
+      ).toBe(2);
     } finally {
       fresh.close();
     }
@@ -143,13 +143,13 @@ describe('database open and migration pipeline', () => {
     try {
       await fresh.connection.exec('CREATE TABLE sentinel (value TEXT NOT NULL)');
       await fresh.connection.run('INSERT INTO sentinel VALUES (?)', ['keep']);
-      await fresh.connection.exec('PRAGMA user_version = 2');
+      await fresh.connection.exec('PRAGMA user_version = 3');
       const failure = requireDbFailure(await expectErr(openAppDatabase(fresh.connection)));
       expect(failure.code).toBe(IncidentCode.DB_SCHEMA_NEWER_THAN_APP);
       expect(failure.context).toMatchObject({
         phase: 'version_check',
-        schemaVersion: 2,
-        expectedSchemaVersion: 1,
+        schemaVersion: 3,
+        expectedSchemaVersion: 2,
         reason: 'unsupported_version',
       });
       const tables = await fresh.connection.query(
@@ -157,7 +157,7 @@ describe('database open and migration pipeline', () => {
       );
       expect(tables.map((row) => row.name)).toEqual(['sentinel']);
       expect((await fresh.connection.query('SELECT value FROM sentinel'))[0]?.value).toBe('keep');
-      expect(queryValues(fresh.raw, 'PRAGMA user_version')[0]?.[0]).toBe(2);
+      expect(queryValues(fresh.raw, 'PRAGMA user_version')[0]?.[0]).toBe(3);
     } finally {
       fresh.close();
     }
@@ -171,11 +171,11 @@ describe('database open and migration pipeline', () => {
         hash text NOT NULL,
         created_at numeric
       )`);
-      const first = APP_MIGRATIONS[0];
-      expect(first).toBeDefined();
+      const lastMigration = APP_MIGRATIONS[APP_MIGRATIONS.length - 1];
+      expect(lastMigration).toBeDefined();
       await fresh.connection.run(
         'INSERT INTO __drizzle_migrations ("hash", "created_at") VALUES (?, ?)',
-        ['already', (first?.folderMillis ?? 0) + 5000],
+        ['already', (lastMigration?.folderMillis ?? 0) + 5000],
       );
       const failure = requireDbFailure(await expectErr(openAppDatabase(fresh.connection)));
       expect(failure.code).toBe(IncidentCode.DB_MIGRATION_FAILED);
@@ -183,7 +183,7 @@ describe('database open and migration pipeline', () => {
         phase: 'migrate',
         reason: 'schema',
         schemaVersion: 0,
-        expectedSchemaVersion: 1,
+        expectedSchemaVersion: 2,
       });
       const tables = await fresh.connection.query(
         "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
@@ -275,7 +275,7 @@ describe('database open and migration pipeline', () => {
           tag: 'm2',
           folderMillis: 200,
           hash: 'hash2',
-          sql: "INSERT INTO order_test VALUES ('second');\n--> statement-breakpoint\nPRAGMA user_version = 1;",
+          sql: "INSERT INTO order_test VALUES ('second');\n--> statement-breakpoint\nPRAGMA user_version = 2;",
         },
       ];
       const firstRun = await expectOk(
@@ -365,10 +365,10 @@ describe('database open and migration pipeline', () => {
 
   it('validates schema versions and reads user_version failures safely', async () => {
     expect(await expectOk(ensureSchemaVersion(testDb.connection))).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       appliedMigrationTags: [],
     });
-    expect(await readUserVersion(testDb.connection)).toBe(1);
+    expect(await readUserVersion(testDb.connection)).toBe(2);
     await expect(
       readUserVersion(
         wrapConnection(testDb.connection, {

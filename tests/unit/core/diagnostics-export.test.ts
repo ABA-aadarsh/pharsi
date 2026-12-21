@@ -835,6 +835,57 @@ describe('diagnostics export probes, failure fallbacks, and limits', () => {
     expect(duplicate.incidents[0]?.occurredAt).toBe('2026-12-17T10:00:07.000Z');
   });
 
+  it('accepts capture operations and safe context values in diagnostics records', async () => {
+    const { probes } = validProbes({
+      logs: () => ({
+        writeStatus: 'ok',
+        readStatus: 'ok',
+        filesPresent: 1,
+        unwrittenIncidents: 0,
+        unreadableLines: 0,
+        incidents: [
+          makeIncidentRecord(1, undefined, {
+            code: IncidentCode.CAPTURE_SYNC_FAILED,
+            operation: 'capture.syncConfig',
+            summary: 'Mirroring capture configuration to the native listener store failed.',
+            context: {
+              phase: 'capture',
+              step: 'config_sync',
+              reason: 'unavailable',
+              source: 'capture',
+              trigger: 'mutation',
+            },
+          }),
+        ],
+        traces: [
+          makeTraceRecord(1, undefined, {
+            operation: 'capture.getSettings',
+            context: {
+              phase: 'capture',
+              step: 'read_config',
+              reason: 'unavailable',
+              source: 'capture',
+              trigger: 'screen_load',
+            },
+          }),
+        ],
+      }),
+    });
+    const document = await buildDiagnosticsDocument(probes);
+    expect(diagnosticsDocumentSchema.safeParse(document).success).toBe(true);
+    expect(document.incidents[0]?.code).toBe(IncidentCode.CAPTURE_SYNC_FAILED);
+    expect(document.incidents[0]?.operation).toBe('capture.syncConfig');
+    expect(document.incidents[0]?.context).toEqual({
+      phase: 'capture',
+      step: 'config_sync',
+      reason: 'unavailable',
+      source: 'capture',
+      trigger: 'mutation',
+    });
+    expect(document.trace[0]?.operation).toBe('capture.getSettings');
+    expect(document.trace[0]?.context.step).toBe('read_config');
+  });
+
   it('works with a real logger for logs and trace emission', async () => {
     const storage = new MemoryLogStorage();
     const clock = createTestClock('2026-12-17T15:30:00.000Z');

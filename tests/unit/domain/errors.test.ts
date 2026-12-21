@@ -53,14 +53,20 @@ const EXPECTED_INCIDENT_CODES = [
   'REMINDER_CANCEL_FAILED',
   'REMINDER_RESPONSE_HANDLING_FAILED',
   'SYSTEM_SETTINGS_OPEN_FAILED',
+  'CAPTURE_STATUS_CHECK_FAILED',
+  'CAPTURE_APPS_LIST_FAILED',
+  'CAPTURE_SYNC_FAILED',
+  'CAPTURE_READ_FAILED',
+  'CAPTURE_PERMISSION_REQUEST_FAILED',
+  'CAPTURE_SERVICE_FAILED',
 ];
 
 describe('Incident code registry', () => {
-  it('contains exactly the 32 diagnostics spec codes with exact strings', () => {
-    expect(EXPECTED_INCIDENT_CODES).toHaveLength(32);
+  it('contains exactly the 38 diagnostics spec codes with exact strings', () => {
+    expect(EXPECTED_INCIDENT_CODES).toHaveLength(38);
     expect(INCIDENT_CODES).toEqual(EXPECTED_INCIDENT_CODES);
-    expect(INCIDENT_CODES).toHaveLength(32);
-    expect(new Set(INCIDENT_CODES).size).toBe(32);
+    expect(INCIDENT_CODES).toHaveLength(38);
+    expect(new Set(INCIDENT_CODES).size).toBe(38);
     for (const code of EXPECTED_INCIDENT_CODES) {
       expect(IncidentCode[code as keyof typeof IncidentCode]).toBe(code);
     }
@@ -77,10 +83,24 @@ describe('Safe context vocabularies', () => {
     expect(new Set(SAFE_TRIGGERS).size).toBe(SAFE_TRIGGERS.length);
     expect(SAFE_PHASES).toContain('system_copy');
     expect(SAFE_PHASES).toContain('cleanup');
+    expect(SAFE_PHASES).toContain('capture');
     expect(SAFE_STEPS).toContain('rollback_verify');
+    for (const step of [
+      'config_sync',
+      'list_apps',
+      'take_capture',
+      'read_config',
+      'parse_notification',
+      'store_pending',
+      'post_notification',
+      'consume_service_health',
+    ]) {
+      expect(SAFE_STEPS).toContain(step);
+    }
     expect(SAFE_REASONS).toContain('archived_category_budget');
     expect(SAFE_REASONS).toContain('unknown');
     expect(SAFE_SOURCES).toContain('notification');
+    expect(SAFE_SOURCES).toContain('capture');
     expect(SAFE_TRIGGERS).toContain('notification_tap');
     expect(PERMISSION_STATUSES).toEqual(['granted', 'denied', 'undetermined', 'unavailable']);
   });
@@ -100,6 +120,7 @@ describe('Safe context vocabularies', () => {
       'date_invalid',
       'note_invalid',
       'input_invalid',
+      'source_invalid',
     ]) {
       expect(codes).toContain(code);
     }

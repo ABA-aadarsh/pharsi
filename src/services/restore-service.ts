@@ -3,8 +3,8 @@
  * FR-066).
  *
  * Preview flow picks one file, enforces the 25 MiB limit, parses strict UTF-8
- * JSON, detects newer format versions, and validates the strict v1 backup with
- * domain rules, returning only allowlisted safe failure context.
+ * JSON, detects newer format versions, and validates the strict v1/v2 backup
+ * with domain rules, returning only allowlisted safe failure context.
  *
  * Apply flow is all-or-nothing: build an independent staging database with
  * DELETE journal mode, run migrations, replace seed rows with backup data in
@@ -276,6 +276,7 @@ async function insertStagedData(
     await connection.run('DELETE FROM entries');
     await connection.run('DELETE FROM categories');
     await connection.run('DELETE FROM app_settings');
+    await connection.run('DELETE FROM capture_sources');
     await connection.run(
       `INSERT INTO app_settings (
         id, theme_mode, reminder_enabled, reminder_hour, reminder_minute,
@@ -359,6 +360,13 @@ async function insertStagedData(
         ],
       );
     }
+
+    for (const packageName of settings.captureSources) {
+      await connection.run(`INSERT INTO capture_sources (package_name, added_at) VALUES (?, ?)`, [
+        packageName,
+        nowUtc,
+      ]);
+    }
     await connection.exec('COMMIT');
     return ok(undefined);
   } catch (error) {
@@ -386,6 +394,10 @@ async function verifyStagedDatabase(
       {
         sql: 'SELECT COUNT(*) AS count FROM budget_versions',
         expected: expected.budgetVersions,
+      },
+      {
+        sql: 'SELECT COUNT(*) AS count FROM capture_sources',
+        expected: backup.data.settings.captureSources.length,
       },
     ];
     for (const check of checks) {
@@ -576,6 +588,10 @@ async function verifyCountsOnConnection(
     { sql: 'SELECT COUNT(*) AS count FROM categories', expected: expected.categories },
     { sql: 'SELECT COUNT(*) AS count FROM entries', expected: expected.entries },
     { sql: 'SELECT COUNT(*) AS count FROM budget_versions', expected: expected.budgetVersions },
+    {
+      sql: 'SELECT COUNT(*) AS count FROM capture_sources',
+      expected: backup.data.settings.captureSources.length,
+    },
   ];
   for (const check of checks) {
     const rows = await connection.query(check.sql);

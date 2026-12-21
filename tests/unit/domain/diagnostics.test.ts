@@ -59,7 +59,18 @@ describe('diagnostics domain constants and guards', () => {
     expect(OPERATION_NAMES).toContain('backup.restore.preview');
     expect(OPERATION_NAMES).toContain('log.write');
     expect(OPERATION_NAMES).toContain('react.render');
-    expect(OPERATION_NAMES).toHaveLength(37);
+    for (const operation of [
+      'capture.getSettings',
+      'capture.saveWatchedApps',
+      'capture.syncConfig',
+      'capture.listInstalledApps',
+      'capture.takeCapture',
+      'capture.consumeServiceFailures',
+    ]) {
+      expect(OPERATION_NAMES).toContain(operation);
+      expect(isOperationName(operation)).toBe(true);
+    }
+    expect(OPERATION_NAMES).toHaveLength(43);
     expect(isOperationName('entry.create')).toBe(true);
     expect(isOperationName('entries.create')).toBe(false);
     expect(isOperationName(null)).toBe(false);
@@ -93,7 +104,21 @@ describe('diagnostics domain constants and guards', () => {
     expect(isSafeReasonValue('archived_category_budget')).toBe(true);
     expect(isSafeReasonValue('bad')).toBe(false);
     expect(isSafeSourceValue('diagnostics')).toBe(true);
+    expect(isSafeSourceValue('capture')).toBe(true);
     expect(isSafeSourceValue('bad')).toBe(false);
+    expect(isSafePhaseValue('capture')).toBe(true);
+    for (const step of [
+      'config_sync',
+      'list_apps',
+      'take_capture',
+      'read_config',
+      'parse_notification',
+      'store_pending',
+      'post_notification',
+      'consume_service_health',
+    ]) {
+      expect(isSafeStepValue(step)).toBe(true);
+    }
     expect(isSafeTriggerValue('notification_tap')).toBe(true);
     expect(isSafeTriggerValue('bad')).toBe(false);
     expect(isLogIncidentCode(IncidentCode.LOG_READ_FAILED)).toBe(true);
@@ -174,6 +199,58 @@ describe('safe context sanitizer', () => {
     expect(isValidSafeContextValue('systemErrorCode', 'a'.repeat(60))).toBe(true);
     expect(isValidSafeContextValue('systemErrorCode', 'a'.repeat(61))).toBe(false);
     expect(isValidSafeContextValue('sqliteMessage', 'a'.repeat(201))).toBe(false);
+  });
+
+  it('accepts capture vocabulary and still rejects unknown keys and values', () => {
+    const captureContext = {
+      phase: 'capture',
+      step: 'consume_service_health',
+      reason: 'os_error',
+      source: 'capture',
+      trigger: 'app_foreground',
+    };
+    expect(sanitizeContextWithReport(captureContext)).toEqual({
+      context: captureContext,
+      droppedKeys: [],
+    });
+    for (const step of [
+      'config_sync',
+      'list_apps',
+      'take_capture',
+      'read_config',
+      'parse_notification',
+      'store_pending',
+      'post_notification',
+      'consume_service_health',
+    ]) {
+      expect(sanitizeContext({ phase: 'capture', step }).step).toBe(step);
+    }
+    const rejected = sanitizeContextWithReport({
+      source: 'capture',
+      phase: 'not_a_phase',
+      step: 'not_a_step',
+      packageName: 'com.canary.bank',
+      appLabel: 'CANARY APP',
+      amount: 'CANARY_AMOUNT',
+      phrase: 'CANARY_PHRASE',
+      notificationText: 'CANARY_PHRASE_7f3a',
+    });
+    expect(rejected.context).toEqual({ source: 'capture' });
+    expect(rejected.droppedKeys).toEqual(
+      expect.arrayContaining([
+        'phase',
+        'step',
+        'packageName',
+        'appLabel',
+        'amount',
+        'phrase',
+        'notificationText',
+      ]),
+    );
+    expect(JSON.stringify(rejected)).not.toContain('CANARY');
+    expect(SAFE_CONTEXT_KEYS).not.toContain('packageName');
+    expect(SAFE_CONTEXT_KEYS).not.toContain('amount');
+    expect(SAFE_CONTEXT_KEYS).not.toContain('phrase');
   });
 
   it('handles non-objects, arrays, and throwing inputs safely', () => {

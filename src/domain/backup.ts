@@ -8,7 +8,9 @@ import type { Entry } from '@/domain/entries';
 import type { BudgetVersion } from '@/domain/budgets';
 
 export const BACKUP_FORMAT = 'pharsi-backup' as const;
-export const BACKUP_FORMAT_VERSION = 1 as const;
+export const BACKUP_FORMAT_VERSION = 2 as const;
+/** Format versions this codec validates: v1 (no capture sources) and v2. */
+export type BackupFormatVersion = 1 | 2;
 export const MAX_BACKUP_BYTES = 26_214_400;
 
 export type BackupThemeMode = 'system' | 'light' | 'dark';
@@ -20,6 +22,7 @@ export interface BackupSettingsDocument {
   readonly reminderHour: number;
   readonly reminderMinute: number;
   readonly trackingStartedOn: string;
+  readonly captureSources: readonly string[];
 }
 
 export interface BackupSettingsSerializable {
@@ -28,6 +31,7 @@ export interface BackupSettingsSerializable {
   readonly reminderHour: number;
   readonly reminderMinute: number;
   readonly trackingStartedOn: string;
+  readonly captureSources: readonly string[];
 }
 
 export interface BackupCategoryDocument {
@@ -109,7 +113,7 @@ export interface BackupDataDocument {
 
 export interface BackupDocument {
   readonly format: typeof BACKUP_FORMAT;
-  readonly formatVersion: typeof BACKUP_FORMAT_VERSION;
+  readonly formatVersion: BackupFormatVersion;
   readonly exportedAt: string;
   readonly appVersion: string;
   readonly buildNumber: number;
@@ -146,12 +150,13 @@ export interface ValidatedBackupSettings {
   readonly reminderHour: number;
   readonly reminderMinute: number;
   readonly trackingStartedOn: LocalDate;
+  readonly captureSources: readonly string[];
 }
 
 /** Validated backup with derived name keys, target keys, counts, and date range. */
 export interface ValidatedBackup {
   readonly format: typeof BACKUP_FORMAT;
-  readonly formatVersion: typeof BACKUP_FORMAT_VERSION;
+  readonly formatVersion: BackupFormatVersion;
   readonly exportedAt: string;
   readonly appVersion: string;
   readonly buildNumber: number;

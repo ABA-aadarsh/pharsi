@@ -171,12 +171,42 @@ const EXPECTED: Record<IncidentCode, readonly [string, string, string]> = {
     "Open your phone's Settings app and allow notifications for Pharsi manually.",
     'Opening Android app settings failed.',
   ],
+  [IncidentCode.CAPTURE_STATUS_CHECK_FAILED]: [
+    "Couldn't check message capture",
+    "Pharsi couldn't read notification permission status. Try again from Message capture.",
+    'Reading capture permission or native status failed.',
+  ],
+  [IncidentCode.CAPTURE_APPS_LIST_FAILED]: [
+    "Couldn't list your apps",
+    "Pharsi couldn't read the installed app list. Try again.",
+    'Listing installed launchable apps from Android failed.',
+  ],
+  [IncidentCode.CAPTURE_SYNC_FAILED]: [
+    'Capture settings saved, but not active yet',
+    "Pharsi couldn't update the notification reader. Your settings are saved; try again from Message capture.",
+    'Mirroring capture configuration to the native listener store failed.',
+  ],
+  [IncidentCode.CAPTURE_READ_FAILED]: [
+    "Couldn't read that notification suggestion",
+    "The suggestion couldn't be opened. Nothing was saved to your records.",
+    'Reading or removing a pending capture from native storage failed.',
+  ],
+  [IncidentCode.CAPTURE_PERMISSION_REQUEST_FAILED]: [
+    "Couldn't ask for notification permission",
+    'Allow notifications for Pharsi from Android settings, then try again.',
+    'Requesting notification permission from Message capture failed.',
+  ],
+  [IncidentCode.CAPTURE_SERVICE_FAILED]: [
+    'Message capture had a problem',
+    'Some payment notifications may not have been offered. Try again, and check Message capture settings if it keeps happening.',
+    'The notification listener caught an error while handling one or more notifications.',
+  ],
 };
 
 describe('incident presenter registry', () => {
-  it('has exact title, body, and technical summary for all 32 codes', () => {
-    expect(INCIDENT_CODES).toHaveLength(32);
-    expect(Object.keys(INCIDENT_PRESENTERS)).toHaveLength(32);
+  it('has exact title, body, and technical summary for all 38 codes', () => {
+    expect(INCIDENT_CODES).toHaveLength(38);
+    expect(Object.keys(INCIDENT_PRESENTERS)).toHaveLength(38);
     for (const code of INCIDENT_CODES) {
       const expected = EXPECTED[code];
       const presenter = INCIDENT_PRESENTERS[code];

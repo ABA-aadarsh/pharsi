@@ -148,7 +148,14 @@ describe('schema smoke', () => {
       .map((row) => row.name)
       .sort();
     expect(tableNames).toEqual(
-      ['__drizzle_migrations', 'app_settings', 'budget_versions', 'categories', 'entries'].sort(),
+      [
+        '__drizzle_migrations',
+        'app_settings',
+        'budget_versions',
+        'capture_sources',
+        'categories',
+        'entries',
+      ].sort(),
     );
 
     const indexNames = objects
@@ -175,7 +182,9 @@ describe('schema smoke', () => {
     expect(activeNameIndex).toContain('WHERE is_archived = 0');
     const schemaSql = [...sqlByName.entries()]
       .filter(([name]) =>
-        ['app_settings', 'categories', 'entries', 'budget_versions'].includes(name),
+        ['app_settings', 'capture_sources', 'categories', 'entries', 'budget_versions'].includes(
+          name,
+        ),
       )
       .map(([, sql]) => sql)
       .join('\n');
@@ -187,6 +196,10 @@ describe('schema smoke', () => {
       'created_on GLOB',
       'occurred_on GLOB',
       'effective_from_month BETWEEN 200001 AND 999912',
+      'length(package_name) BETWEEN 3 AND 255',
+      "package_name NOT GLOB '*[^A-Za-z0-9_.]*'",
+      "package_name LIKE '%.%'",
+      "package_name <> 'com.pharsi.app'",
     ]) {
       expect(schemaSql).toContain(fragment);
     }
@@ -207,7 +220,7 @@ describe('schema smoke', () => {
     expect(budgetFks[0]?.on_delete).toBe('RESTRICT');
   });
 
-  it('seeds settings, 19 presets, timestamps, and user_version = 1', async () => {
+  it('seeds settings, 19 presets, timestamps, and user_version = 2', async () => {
     const beforeMs = Date.now();
     const fresh = await createTestDatabase();
     try {
@@ -264,12 +277,17 @@ describe('schema smoke', () => {
         expect(row?.updatedAt).toBe(row?.createdAt);
       }
 
-      expect(queryValues(fresh.raw, 'PRAGMA user_version')[0]?.[0]).toBe(1);
+      expect(queryValues(fresh.raw, 'PRAGMA user_version')[0]?.[0]).toBe(2);
+      expect(
+        (await fresh.connection.query('SELECT COUNT(*) AS count FROM capture_sources'))[0]?.count,
+      ).toBe(0);
       const ledger = await fresh.connection.query(
         'SELECT hash, created_at FROM __drizzle_migrations',
       );
-      expect(ledger).toHaveLength(1);
-      expect(typeof ledger[0]?.hash).toBe('string');
+      expect(ledger).toHaveLength(2);
+      for (const row of ledger) {
+        expect(typeof row.hash).toBe('string');
+      }
     } finally {
       fresh.close();
     }
@@ -289,7 +307,7 @@ describe('schema smoke', () => {
       (await testDb.connection.query('SELECT COUNT(*) AS count FROM __drizzle_migrations'))[0]
         ?.count,
     ).toBe(ledgerBefore);
-    expect(queryValues(testDb.raw, 'PRAGMA user_version')[0]?.[0]).toBe(1);
+    expect(queryValues(testDb.raw, 'PRAGMA user_version')[0]?.[0]).toBe(2);
   });
 
   it('enables foreign keys on the test connection and keeps them enforced', () => {

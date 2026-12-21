@@ -39,9 +39,15 @@ export enum IncidentCode {
   REMINDER_CANCEL_FAILED = 'REMINDER_CANCEL_FAILED',
   REMINDER_RESPONSE_HANDLING_FAILED = 'REMINDER_RESPONSE_HANDLING_FAILED',
   SYSTEM_SETTINGS_OPEN_FAILED = 'SYSTEM_SETTINGS_OPEN_FAILED',
+  CAPTURE_STATUS_CHECK_FAILED = 'CAPTURE_STATUS_CHECK_FAILED',
+  CAPTURE_APPS_LIST_FAILED = 'CAPTURE_APPS_LIST_FAILED',
+  CAPTURE_SYNC_FAILED = 'CAPTURE_SYNC_FAILED',
+  CAPTURE_READ_FAILED = 'CAPTURE_READ_FAILED',
+  CAPTURE_PERMISSION_REQUEST_FAILED = 'CAPTURE_PERMISSION_REQUEST_FAILED',
+  CAPTURE_SERVICE_FAILED = 'CAPTURE_SERVICE_FAILED',
 }
 
-/** Runtime list of all 32 incident codes, in registry order. */
+/** Runtime list of all 38 incident codes, in registry order. */
 export const INCIDENT_CODES: readonly IncidentCode[] = Object.freeze(Object.values(IncidentCode));
 
 /** Stable validation error codes (diagnostics spec §2 and domain rules). */
@@ -61,7 +67,8 @@ export type ValidationErrorCode =
   | 'note_invalid'
   | 'icon_invalid'
   | 'color_invalid'
-  | 'input_invalid';
+  | 'input_invalid'
+  | 'source_invalid';
 
 export const VALIDATION_ERROR_CODES: readonly ValidationErrorCode[] = Object.freeze([
   'name_required',
@@ -80,6 +87,7 @@ export const VALIDATION_ERROR_CODES: readonly ValidationErrorCode[] = Object.fre
   'icon_invalid',
   'color_invalid',
   'input_invalid',
+  'source_invalid',
 ]);
 
 /** Canonical safe phase values (diagnostics spec §4.3). */
@@ -117,6 +125,7 @@ export const SAFE_PHASES = [
   'build',
   'system_copy',
   'cleanup',
+  'capture',
 ] as const;
 
 export type SafePhase = (typeof SAFE_PHASES)[number];
@@ -150,6 +159,14 @@ export const SAFE_STEPS = [
   'verify_temp',
   'save_copy',
   'cleanup_temp',
+  'config_sync',
+  'list_apps',
+  'take_capture',
+  'read_config',
+  'parse_notification',
+  'store_pending',
+  'post_notification',
+  'consume_service_health',
 ] as const;
 
 export type SafeStep = (typeof SAFE_STEPS)[number];
@@ -210,6 +227,7 @@ export const SAFE_SOURCES = [
   'reminder',
   'notification',
   'global',
+  'capture',
 ] as const;
 
 export type SafeSource = (typeof SAFE_SOURCES)[number];

@@ -50,6 +50,7 @@ function canaryBackupWithInvalidNote() {
         reminderHour: 21,
         reminderMinute: 0,
         trackingStartedOn: '2026-12-17',
+        captureSources: [] as string[],
       },
       categories: [
         {
@@ -324,5 +325,211 @@ describe('core canary privacy suite', () => {
     expect(diagnosticsText).not.toContain('"categoryId"');
     // Logs read status degrades because invalid records were skipped, but export succeeds.
     expect(document.state.log.unreadableLines).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps capture canaries out of backup errors, logs, and diagnostics export', async () => {
+    const canaryPackage = 'com.canary.bank';
+    const canaryLabel = 'CANARY_BANK_LABEL_42';
+    const canaryAmount = 'CANARY_AMOUNT_9182.64';
+    const canaryPhrase = 'CANARY_PHRASE_7f3a9c2e';
+    const canaryText = 'CANARY_NOTIFICATION_TEXT_5d8e';
+    const canaryInvalidPackage = 'CANARY-BAD-PACKAGE';
+    const captureCanaries = [
+      canaryPackage,
+      canaryLabel,
+      canaryAmount,
+      canaryPhrase,
+      canaryText,
+      canaryInvalidPackage,
+    ];
+
+    // Backup validation rejects unsafe capture sources without echoing values.
+    const invalidBackup = structuredClone(canaryBackupWithInvalidNote());
+    invalidBackup.data.entries = [];
+    invalidBackup.data.settings.captureSources = [canaryInvalidPackage];
+    const backupResult = validateBackup(invalidBackup, { today: TODAY });
+    expect(backupResult.ok).toBe(false);
+    if (!backupResult.ok) {
+      expect(backupResult.error.kind).toBe('validation');
+      if (backupResult.error.kind === 'validation') {
+        expect(backupResult.error.reason).toBe('invalid_settings');
+        expect(backupResult.error.path).toBe('data.settings.captureSources');
+      }
+      const serializedError = JSON.stringify(backupResult.error);
+      for (const canary of captureCanaries) expect(serializedError).not.toContain(canary);
+      const contextText = JSON.stringify(backupErrorToSafeContext(backupResult.error));
+      for (const canary of captureCanaries) expect(contextText).not.toContain(canary);
+    }
+
+    const storage = new MemoryLogStorage();
+    const clock = createTestClock(FIXED_CLOCK);
+    const ids = makeIdGenerator(1);
+    const logger = createLogger({
+      storage,
+      now: clock.now,
+      newId: ids,
+      appVersion: '1.1.0',
+      buildNumber: 3,
+      androidApiLevel: 35,
+    });
+    const env = { logger, now: clock.now, newId: ids };
+
+    const failures = [
+      {
+        operation: 'capture.getSettings' as const,
+        code: IncidentCode.CAPTURE_STATUS_CHECK_FAILED,
+        context: { phase: 'capture', step: 'read_config', reason: 'unavailable' },
+      },
+      {
+        operation: 'capture.listInstalledApps' as const,
+        code: IncidentCode.CAPTURE_APPS_LIST_FAILED,
+        context: { phase: 'capture', step: 'list_apps', reason: 'unavailable' },
+      },
+      {
+        operation: 'capture.syncConfig' as const,
+        code: IncidentCode.CAPTURE_SYNC_FAILED,
+        context: { phase: 'capture', step: 'config_sync', reason: 'unavailable' },
+      },
+      {
+        operation: 'capture.takeCapture' as const,
+        code: IncidentCode.CAPTURE_READ_FAILED,
+        context: { phase: 'capture', step: 'take_capture', reason: 'os_error' },
+      },
+      {
+        operation: 'capture.consumeServiceFailures' as const,
+        code: IncidentCode.CAPTURE_SERVICE_FAILED,
+        context: { phase: 'capture', step: 'parse_notification', reason: 'unknown' },
+      },
+    ] as const;
+
+    for (const failure of failures) {
+      const result = await runOperation(
+        {
+          ...env,
+          operation: failure.operation,
+          source: 'capture',
+          context: failure.context,
+        },
+        () =>
+          Promise.resolve(
+            err(
+              mappedFailure(failure.code, {
+                ...failure.context,
+                packageName: canaryPackage,
+                sourcePackage: canaryPackage,
+                sourceAppLabel: canaryLabel,
+                appLabel: canaryLabel,
+                amountMinor: 918264,
+                amount: canaryAmount,
+                phrase: canaryPhrase,
+                notificationText: canaryText,
+                title: canaryText,
+                body: canaryText,
+              } as unknown as SafeContext),
+            ),
+          ),
+      );
+      expect(result.ok).toBe(false);
+    }
+
+    // A raw incident with capture codes and hostile keys is also sanitized.
+    await logger.recordIncident({
+      incidentId: testUuid(900),
+      correlationId: testUuid(901),
+      code: IncidentCode.CAPTURE_SERVICE_FAILED,
+      operation: 'capture.consumeServiceFailures',
+      summary:
+        'The notification listener caught an error while handling one or more notifications.',
+      errorName: 'Error',
+      context: {
+        phase: 'capture',
+        step: 'store_pending',
+        reason: 'constraint',
+        packageName: canaryPackage,
+        appLabel: canaryLabel,
+        amount: canaryAmount,
+        phrase: canaryPhrase,
+        notificationText: canaryText,
+      },
+    });
+
+    const read = await logger.readLogs();
+    const allLogText = [...storage.files.values()].join('\n');
+    expect(read.incidents.length).toBeGreaterThanOrEqual(failures.length);
+    for (const canary of captureCanaries) {
+      expect(allLogText).not.toContain(canary);
+      expect(JSON.stringify(read)).not.toContain(canary);
+    }
+    for (const incident of read.incidents) {
+      expect(incident.context).not.toHaveProperty('packageName');
+      expect(incident.context).not.toHaveProperty('sourcePackage');
+      expect(incident.context).not.toHaveProperty('sourceAppLabel');
+      expect(incident.context).not.toHaveProperty('appLabel');
+      expect(incident.context).not.toHaveProperty('amountMinor');
+      expect(incident.context).not.toHaveProperty('amount');
+      expect(incident.context).not.toHaveProperty('phrase');
+      expect(incident.context).not.toHaveProperty('notificationText');
+      expect(incident.context).not.toHaveProperty('title');
+      expect(incident.context).not.toHaveProperty('body');
+    }
+    expect(read.traces.every((trace) => trace.context.source === 'capture')).toBe(true);
+
+    const document = await buildDiagnosticsDocument({
+      now: () => new Date(FIXED_CLOCK),
+      app: () => ({
+        name: 'Pharsi',
+        version: '1.1.0',
+        buildNumber: 3,
+        packageName: 'com.pharsi.app',
+        expoSdk: '58.0.0',
+        reactNative: '0.88.0',
+      }),
+      device: () => ({
+        manufacturer: 'Google',
+        model: 'Pixel 6',
+        androidVersion: '15',
+        apiLevel: 35,
+        timeZone: 'UTC',
+      }),
+      database: () => ({ status: 'ok', schemaVersion: 2, integrityCheck: 'ok' }),
+      settings: () => ({
+        onboardingCompleted: true,
+        themeMode: 'system',
+        reminderEnabled: true,
+        reminderHour: 21,
+        reminderMinute: 0,
+        lastBackupAt: null,
+        lastBackupFileName: null,
+      }),
+      reminder: () => ({
+        permissionStatus: 'granted',
+        scheduledCount: 1,
+        matchingSchedule: true,
+      }),
+      logs: () => read,
+    });
+    const diagnosticsText = serializeDiagnosticsDocument(document);
+    for (const canary of captureCanaries) {
+      expect(diagnosticsText).not.toContain(canary);
+    }
+    const contextKeys = document.incidents.flatMap((incident) => Object.keys(incident.context));
+    for (const forbiddenKey of [
+      'packageName',
+      'sourcePackage',
+      'sourceAppLabel',
+      'appLabel',
+      'amountMinor',
+      'amount',
+      'phrase',
+      'notificationText',
+      'title',
+      'body',
+    ]) {
+      expect(contextKeys).not.toContain(forbiddenKey);
+    }
+    expect(
+      document.incidents.some((incident) => incident.code === IncidentCode.CAPTURE_SERVICE_FAILED),
+    ).toBe(true);
+    expect(document.trace.some((trace) => trace.operation === 'capture.syncConfig')).toBe(true);
   });
 });

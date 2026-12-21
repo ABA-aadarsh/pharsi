@@ -130,6 +130,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
                   reminderHour: snapshot.settings.reminderHour,
                   reminderMinute: snapshot.settings.reminderMinute,
                   trackingStartedOn: snapshot.settings.trackingStartedOn,
+                  captureSources: snapshot.captureSources,
                 },
                 categories: snapshot.categories,
                 entries: snapshot.entries,
@@ -145,7 +146,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
             );
           }
 
-          // Verify the serialized document matches the strict v1 schema before
+          // Verify the serialized document matches the strict v2 schema before
           // touching the file system; a mismatch is a serialization failure.
           const serializedCheck = parseBackupText(content, { today: snapshotClock.localDate });
           if (!serializedCheck.ok) {

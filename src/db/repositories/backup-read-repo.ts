@@ -14,7 +14,7 @@ import { createDbFailure, runQuery, type DbResult } from '@/db/errors';
 import { mapBudgetVersionRow, mapCategoryRow, mapEntryRow } from '@/db/repositories/mappers';
 import { parseSettingsRecord, type ThemeMode } from '@/db/repositories/settings-repo';
 import { hasUserData } from '@/db/repositories/entries-repo';
-import { appSettings, budgetVersions, categories, entries } from '@/db/schema';
+import { appSettings, budgetVersions, captureSources, categories, entries } from '@/db/schema';
 
 export { hasUserData };
 
@@ -28,6 +28,7 @@ export interface BackupSettingsSnapshot {
 
 export interface BackupSnapshot {
   readonly settings: BackupSettingsSnapshot;
+  readonly captureSources: readonly string[];
   readonly categories: readonly Category[];
   readonly entries: readonly Entry[];
   readonly budgetVersions: readonly BudgetVersion[];
@@ -90,6 +91,12 @@ export async function readBackupSnapshot(db: AppDatabase): Promise<DbResult<Back
       const versionRows = (await tx.select().from(budgetVersions).all()).map(mapBudgetVersionRow);
       const orderedVersions = [...sortBudgetVersionsForExport(versionRows)];
 
+      const sourceRows = await tx
+        .select({ packageName: captureSources.packageName })
+        .from(captureSources)
+        .orderBy(asc(captureSources.packageName))
+        .all();
+
       return ok({
         settings: {
           themeMode: settings.themeMode,
@@ -98,6 +105,7 @@ export async function readBackupSnapshot(db: AppDatabase): Promise<DbResult<Back
           reminderMinute: settings.reminderMinute,
           trackingStartedOn: settings.trackingStartedOn,
         },
+        captureSources: sourceRows.map((row) => row.packageName),
         categories: categoryRows,
         entries: entryRows,
         budgetVersions: orderedVersions,
