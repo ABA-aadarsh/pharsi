@@ -86,6 +86,10 @@ appId: com.pharsi.app
     id: 'incident-code-chip'
 - assertVisible: 'RESTORE_VALIDATION_FAILED'
 - assertVisible: 'Incident ID'
+- scrollUntilVisible:
+    element:
+      text: 'Diagnostic details never include amounts, notes, categories, or records.'
+    direction: DOWN
 - assertVisible: 'Diagnostic details never include amounts, notes, categories, or records.'
 - tapOn:
     id: 'incident-sheet-close'
@@ -131,6 +135,10 @@ appId: com.pharsi.app
     id: 'incident-code-chip'
 - assertVisible: 'RESTORE_VALIDATION_FAILED'
 - assertVisible: 'Incident ID'
+- scrollUntilVisible:
+    element:
+      text: 'Diagnostic details never include amounts, notes, categories, or records.'
+    direction: DOWN
 - assertVisible: 'Diagnostic details never include amounts, notes, categories, or records.'
 - assertNotVisible:
     id: 'incident-sheet-open-diagnostics'
