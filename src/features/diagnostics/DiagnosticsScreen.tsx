@@ -223,7 +223,10 @@ export function DiagnosticsScreen() {
     : null;
 
   return (
-    <View testID="diagnostics-screen" style={[styles.root, { backgroundColor: colors.background }]}>
+    <View
+      testID="diagnostics-screen"
+      style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}
+    >
       <View style={styles.column}>
         <ScreenHeader
           mode="bar"
@@ -234,6 +237,7 @@ export function DiagnosticsScreen() {
           leadingTestID="diagnostics-back-button"
         />
         <ScrollView
+          testID="diagnostics-scroll"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxxl }]}
           showsVerticalScrollIndicator={false}
         >
@@ -339,7 +343,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: layout.screenHorizontalPadding,
-    paddingTop: spacing.sm,
+    paddingTop: spacing.md,
     gap: spacing.xl,
   },
   card: {

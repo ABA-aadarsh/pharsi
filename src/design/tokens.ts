@@ -244,13 +244,13 @@ export const typography = {
     fontFamily: FONT_FAMILIES.extrabold,
     fontWeight: '800',
     fontSize: 40,
-    lineHeight: 44,
+    lineHeight: 56,
   },
   h1: {
     fontFamily: FONT_FAMILIES.extrabold,
     fontWeight: '800',
     fontSize: 28,
-    lineHeight: 34,
+    lineHeight: 37,
   },
   h2: {
     fontFamily: FONT_FAMILIES.bold,

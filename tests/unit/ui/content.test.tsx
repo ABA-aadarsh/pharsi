@@ -237,6 +237,16 @@ describe('Toast component', () => {
     expect(screen.queryByTestId('toast-mascot', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByTestId('toast-plain')).toBeTruthy();
   });
+
+  it('bounds the toast frame to 100% capped at 520 and fills it with the toast', async () => {
+    await renderThemed(<Toast message={en.entry.expenseSavedToast} showMascot />);
+    const frame = styleOf(screen.getByTestId('toast-frame'));
+    expect(frame.width).toBe('100%');
+    expect(frame.maxWidth).toBe(520);
+    const toast = styleOf(screen.getByTestId('toast'));
+    expect(toast.width).toBe('100%');
+    expect(toast.maxWidth).toBeUndefined();
+  });
 });
 
 describe('ErrorNotice and ErrorState', () => {

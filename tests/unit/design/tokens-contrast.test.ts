@@ -111,10 +111,10 @@ describe('design tokens and WCAG contrast', () => {
   it('exposes the typography scale from UX §4.2', () => {
     expect(typography.displayAmount).toMatchObject({
       fontSize: 40,
-      lineHeight: 44,
+      lineHeight: 56,
       fontWeight: '800',
     });
-    expect(typography.h1).toMatchObject({ fontSize: 28, lineHeight: 34, fontWeight: '800' });
+    expect(typography.h1).toMatchObject({ fontSize: 28, lineHeight: 37, fontWeight: '800' });
     expect(typography.h2).toMatchObject({ fontSize: 21, lineHeight: 28, fontWeight: '700' });
     expect(typography.h3).toMatchObject({ fontSize: 17, lineHeight: 24, fontWeight: '700' });
     expect(typography.body).toMatchObject({ fontSize: 16, lineHeight: 24, fontWeight: '400' });
@@ -138,5 +138,15 @@ describe('design tokens and WCAG contrast', () => {
       lineHeight: 20,
       fontWeight: '600',
     });
+  });
+
+  it('gives every Manrope typography token a line box at least 1.3 times its font size', () => {
+    for (const [name, token] of Object.entries(typography)) {
+      if (!token.fontFamily.startsWith('Manrope')) continue;
+      expect({
+        name,
+        enough: token.lineHeight >= Math.ceil(token.fontSize * 1.3),
+      }).toEqual({ name, enough: true });
+    }
   });
 });

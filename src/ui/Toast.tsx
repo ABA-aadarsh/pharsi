@@ -76,7 +76,7 @@ export function Toast({
 
   return (
     <View pointerEvents="box-none" style={[styles.positioner, { bottom: bottomOffset }, style]}>
-      <Animated.View style={{ opacity }}>
+      <Animated.View testID="toast-frame" style={[styles.frame, { opacity }]}>
         <View
           testID={testID}
           accessible
@@ -121,6 +121,10 @@ const styles = StyleSheet.create({
     right: spacing.xl,
     alignItems: 'center',
   },
+  frame: {
+    width: '100%',
+    maxWidth: 520,
+  },
   toast: {
     minHeight: 48,
     borderRadius: radii.card,
@@ -129,7 +133,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    maxWidth: 520,
     width: '100%',
   },
   mascotBackdrop: {

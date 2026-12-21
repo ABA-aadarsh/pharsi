@@ -1,5 +1,11 @@
 import * as mockReact from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import {
+  AppState,
+  StyleSheet,
+  type StyleProp,
+  type ViewStyle,
+  type AppStateStatus,
+} from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { en } from '@/copy/en';
 import { getIncidentPresenter, getIncidentTechnicalSummary } from '@/copy/presenters';
@@ -20,6 +26,7 @@ import {
   createFakeRuntime,
   makeAppFailure,
   renderWithProviders,
+  styleOf,
 } from '../../helpers/ui';
 
 const mockBack = jest.fn();
@@ -115,6 +122,17 @@ describe('DiagnosticsScreen', () => {
   beforeEach(() => {
     mockBack.mockClear();
     mockPathname = '/settings/diagnostics';
+  });
+
+  it('applies the top safe-area inset to the root and spacing.md to the scroll content', async () => {
+    await renderWithProviders(<DiagnosticsScreen />);
+    const root = screen.getByTestId('diagnostics-screen');
+    expect(styleOf(root).paddingTop).toBe(24);
+    const scroll = screen.getByTestId('diagnostics-scroll');
+    const contentStyle =
+      StyleSheet.flatten(scroll.props.contentContainerStyle as StyleProp<ViewStyle>) ?? {};
+    expect(contentStyle.paddingTop).toBe(12);
+    expect(contentStyle.paddingBottom).toBe(16 + 32);
   });
 
   it('renders header, explanation card, export button, and empty incidents; back works', async () => {
