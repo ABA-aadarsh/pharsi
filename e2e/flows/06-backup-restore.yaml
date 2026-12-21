@@ -150,7 +150,7 @@ appId: com.pharsi.app
     id: 'settings-screen'
 - scrollUntilVisible:
     element:
-      id: 'settings-backup-row'
+      text: 'Last backup: today.'
     direction: DOWN
 - assertVisible: 'Last backup: today.'
 - tapOn:

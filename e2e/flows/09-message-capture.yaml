@@ -82,7 +82,7 @@ appId: com.pharsi.app
     text: '1 app watched'
 - scrollUntilVisible:
     element:
-      id: 'capture-watched-apps'
+      id: 'capture-watched-app-row-com.pharsi.fixture'
     direction: DOWN
 - assertVisible:
     id: 'capture-watched-apps'
@@ -133,7 +133,6 @@ appId: com.pharsi.app
     text: 'Rs.*1,250'
 - scrollUntilVisible:
     element:
-      id: 'history-day-total-.*'
       text: '−.*Rs.*1,250'
     direction: DOWN
 - assertVisible:
