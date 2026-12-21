@@ -201,6 +201,8 @@ function RootNavigator() {
       <Stack.Screen name="settings/category-edit" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/backup" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/diagnostics" options={{ presentation: 'card' }} />
+      <Stack.Screen name="settings/capture" options={{ presentation: 'card' }} />
+      <Stack.Screen name="settings/capture/apps" options={{ presentation: 'card' }} />
     </Stack>
   );
 }

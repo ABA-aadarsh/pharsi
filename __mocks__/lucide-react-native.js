@@ -35,6 +35,7 @@ module.exports = {
   House: MockIcon,
   Laptop: MockIcon,
   Music: MockIcon,
+  MessageSquareText: MockIcon,
   NotebookPen: MockIcon,
   PawPrint: MockIcon,
   PiggyBank: MockIcon,

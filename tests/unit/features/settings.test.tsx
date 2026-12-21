@@ -218,7 +218,7 @@ describe('SettingsScreen', () => {
     jest.restoreAllMocks();
   });
 
-  it('renders Reminders, Appearance, Categories, Data backup and Diagnostics rows, and About', async () => {
+  it('renders Reminders, Appearance, Categories, Message capture, Data backup and Diagnostics rows, and About', async () => {
     await renderWithProviders(<SettingsScreen />, {
       appVersion: '2.1.0',
       buildNumber: 9,
@@ -229,12 +229,16 @@ describe('SettingsScreen', () => {
     expect(screen.getByText(en.settings.title)).toBeTruthy();
     expect(screen.getByText(en.settings.section.reminders)).toBeTruthy();
     expect(screen.getByText(en.settings.section.appearance)).toBeTruthy();
+    expect(screen.getByText(en.settings.section.categories)).toBeTruthy();
+    expect(screen.getAllByText(en.settings.section.capture)).toHaveLength(2);
     expect(screen.getByText(en.settings.section.data)).toBeTruthy();
     expect(screen.getByText(en.settings.section.about)).toBeTruthy();
     expect(screen.getByTestId('settings-about-version').props.children).toBe('Version 2.1.0 (9)');
     expect(screen.getByText(en.common.appName)).toBeTruthy();
     expect(screen.getByText(en.settings.about.tagline)).toBeTruthy();
     expect(screen.getByTestId('settings-categories-row')).toBeTruthy();
+    expect(screen.getByTestId('settings-capture-row')).toBeTruthy();
+    expect(screen.getByText(en.settings.capture.subtitle)).toBeTruthy();
     expect(screen.getByTestId('settings-backup-row')).toBeTruthy();
     expect(screen.getByTestId('settings-diagnostics-row')).toBeTruthy();
     expect(screen.getByText(en.settings.diagnostics.rowTitle)).toBeTruthy();
@@ -243,8 +247,21 @@ describe('SettingsScreen', () => {
       expect(screen.getByText(en.settings.backup.never)).toBeTruthy();
     });
 
+    const sectionHeaders = screen.getAllByRole('header').map((node) => String(node.props.children));
+    const captureIndex = sectionHeaders.indexOf(en.settings.section.capture);
+    const dataIndex = sectionHeaders.indexOf(en.settings.section.data);
+    expect(captureIndex).toBeGreaterThan(-1);
+    expect(dataIndex).toBeGreaterThan(captureIndex);
+
+    const captureRow = screen.getByTestId('settings-capture-row');
+    expect(captureRow.props.accessibilityLabel).toBe(en.settings.section.capture);
+    expect(captureRow.props.accessibilityHint).toBe(en.settings.capture.subtitle);
+
     await fireEvent.press(screen.getByTestId('settings-categories-row'));
     expect(mockPush).toHaveBeenCalledWith('/settings/categories');
+    mockPush.mockClear();
+    await fireEvent.press(captureRow);
+    expect(mockPush).toHaveBeenCalledWith('/settings/capture');
     mockPush.mockClear();
     await fireEvent.press(screen.getByTestId('settings-backup-row'));
     expect(mockPush).toHaveBeenCalledWith('/settings/backup');

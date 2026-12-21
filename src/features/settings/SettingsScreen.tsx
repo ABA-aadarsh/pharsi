@@ -6,7 +6,13 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArchiveRestore, ChevronRight, NotebookPen, Tags } from 'lucide-react-native';
+import {
+  ArchiveRestore,
+  ChevronRight,
+  MessageSquareText,
+  NotebookPen,
+  Tags,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { en } from '@/copy/en';
 import { formatVersionLabel, settingsBackupSubtitle } from '@/copy/format';
@@ -96,6 +102,44 @@ export function SettingsScreen() {
                 </Text>
                 <Text style={[type.bodySmall, { color: colors.textSecondary }]}>
                   {en.settings.categories.subtitle}
+                </Text>
+              </View>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ChevronRight size={20} strokeWidth={2} color={colors.textTertiary} />
+              </View>
+            </Pressable>
+          </Card>
+        </View>
+
+        <View style={styles.section}>
+          <SectionLabel label={en.settings.section.capture} />
+          <Card compact style={styles.rowCard}>
+            <Pressable
+              testID="settings-capture-row"
+              onPress={() => {
+                router.push('/settings/capture');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={en.settings.section.capture}
+              accessibilityHint={en.settings.capture.subtitle}
+              style={({ pressed }) => [
+                styles.row,
+                pressed ? { backgroundColor: colors.surfaceMuted } : null,
+              ]}
+            >
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.rowIcon, { backgroundColor: colors.primaryContainer }]}
+              >
+                <MessageSquareText size={20} strokeWidth={2} color={colors.onPrimaryContainer} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  {en.settings.section.capture}
+                </Text>
+                <Text style={[type.bodySmall, { color: colors.textSecondary }]}>
+                  {en.settings.capture.subtitle}
                 </Text>
               </View>
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

@@ -248,6 +248,7 @@ export const en = {
       reminders: 'Reminders',
       appearance: 'Appearance',
       categories: 'Categories',
+      capture: 'Message capture',
       data: 'Data',
       about: 'About',
     },
@@ -271,6 +272,9 @@ export const en = {
     },
     categories: {
       subtitle: 'Manage expense and income categories.',
+    },
+    capture: {
+      subtitle: 'Turn payment app notifications into entries',
     },
     backup: {
       rowTitle: 'Backup & restore',
@@ -360,6 +364,64 @@ export const en = {
     archivedToast: 'Category archived.',
     restoredToast: 'Category restored.',
     deletedToast: 'Category deleted.',
+  },
+  capture: {
+    title: 'Message capture',
+    introTitle: 'Review payments from notifications',
+    introBody:
+      'Pharsi can suggest an entry when a payment app you choose shows a notification. Nothing is saved unless you review and save it.',
+    privacyLine: 'Notifications are read only on this phone. Nothing is sent anywhere.',
+    setupLabel: 'Setup',
+    notificationsTitle: 'Pharsi notifications',
+    statusOn: 'On',
+    statusOff: 'Off',
+    notificationsHelper:
+      'Capture prompts use Pharsi notifications. Allow them so you can review a detected payment.',
+    allowNotifications: 'Allow notifications',
+    openNotificationsSettings: 'Open notification settings',
+    accessTitle: 'Notification access',
+    accessHelper:
+      'Android calls this Notification access. Pharsi only reads notifications from the apps you choose below.',
+    openAccess: 'Open notification access',
+    restrictedSettingsHelp:
+      'If the switch is greyed out on Android 15 or later: open App info for Pharsi, tap the ⋮ menu, choose Allow restricted settings, then turn on Notification access.',
+    batteryNote:
+      "Some phones pause background apps to save battery. If prompts stop arriving, allow Pharsi to run in the background in your phone's battery settings.",
+    appsLabel: 'Apps to watch',
+    appsNone: 'No apps selected yet.',
+    appsCountOne: '1 app watched',
+    appsCountMany: '{count} apps watched',
+    appsGuidance:
+      "Keep notifications turned on for the apps you choose. If an app's notifications are off, Pharsi cannot see its payments.",
+    chooseApps: 'Choose apps',
+    appNotificationSettings: 'Notification settings',
+    notInstalled: 'Not installed on this phone',
+    remove: 'Remove',
+    appsSavedToast: 'Watched apps saved.',
+    apps: {
+      title: 'Choose apps',
+      guidance:
+        "Only notifications from apps you turn on here are read. Keep notifications on for these apps — if an app's notifications are off, Pharsi cannot see its payments.",
+      searchPlaceholder: 'Search apps',
+      searchA11y: 'Search apps',
+      watchA11y: 'Watch notifications from {app}',
+      save: 'Save apps',
+      emptyTitle: 'No apps found',
+      emptyBody: 'No installed apps match your search.',
+      loadingA11y: 'Loading installed apps',
+    },
+    reviewTitle: 'Review capture',
+    sourceCaption: 'From {app} notification',
+    missingTitle: 'This capture is no longer available',
+    missingBody: 'It may have expired or already been dismissed.',
+    missingButton: 'Go to Today',
+    notifChannelName: 'Payment suggestions',
+    notifChannelDescription:
+      'Prompts to review payments detected in notifications from apps you chose.',
+    notifTitleExpense: 'Possible expense: {amount}',
+    notifTitleIncome: 'Possible income: {amount}',
+    notifBody: 'From {app} · Tap to review',
+    notifFallbackApp: 'an app',
   },
   backup: {
     title: 'Backup & restore',
