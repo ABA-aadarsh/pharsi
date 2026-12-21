@@ -254,7 +254,7 @@ appId: com.pharsi.app
     id: 'history-screen'
 - scrollUntilVisible:
     element:
-      text: 'Cafe & Snacks'
+      text: '−.*Rs.*120'
     direction: DOWN
 - assertVisible: 'Cafe & Snacks'
 - assertVisible: '−.*Rs.*120'
