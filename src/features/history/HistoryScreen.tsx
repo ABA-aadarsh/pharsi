@@ -12,6 +12,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { en } from '@/copy/en';
+import { formatDayTotals } from '@/copy/format';
 import { createAsyncEventHandler } from '@/core/event-action';
 import { useTheme, useTypography } from '@/design/theme';
 import { layout, radii, spacing } from '@/design/tokens';
@@ -23,9 +24,13 @@ import {
   type MonthKey,
 } from '@/domain/dates';
 import {
+  buildHistoryAnalytics,
   filterHistoryEntries,
   groupHistoryEntries,
+  isSpendingAnalyticsVisible,
+  type HistoryAnalytics,
   type HistoryTypeFilter,
+  type SpendChartMode,
 } from '@/domain/history-analytics';
 import { useBootstrap } from '@/providers/bootstrap-context';
 import { useGlobalNotice } from '@/providers/GlobalNoticeProvider';
@@ -42,10 +47,14 @@ import { ErrorState } from '@/ui/ErrorState';
 import { MoneyText } from '@/ui/MoneyText';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SkeletonBlock } from '@/ui/Skeleton';
+import { CategoryBreakdownCard } from './CategoryBreakdownCard';
+import { SpendChartCard } from './SpendChartCard';
 
 interface HistorySection {
   readonly date: LocalDate;
   readonly title: string;
+  readonly spentMinor: number;
+  readonly receivedMinor: number;
   readonly data: EntryView[];
 }
 
@@ -73,6 +82,7 @@ export function HistoryScreen() {
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>(() => monthKeyFromDate(localDate));
   const [typeFilter, setTypeFilter] = useState<HistoryTypeFilter>('all');
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [chartMode, setChartMode] = useState<SpendChartMode>('daily');
   const [fallbackEarliestMonth, setFallbackEarliestMonth] = useState<MonthKey | null>(null);
 
   const historyQuery = useQuery({
@@ -99,14 +109,30 @@ export function HistoryScreen() {
   const monthHasRecords =
     view !== undefined && view.monthKey === selectedMonth && view.categoryOptions.length > 0;
   const filtersVisible = !loadFailed && monthHasRecords;
-  const selectedCategory =
-    view?.categoryOptions.find((category) => category.id === categoryId) ?? null;
+  const selectedCategory = useMemo(
+    () => view?.categoryOptions.find((category) => category.id === categoryId) ?? null,
+    [view, categoryId],
+  );
   const effectiveCategoryId = selectedCategory?.id ?? null;
   const filteredEntries = useMemo(
     () =>
       view === undefined ? [] : filterHistoryEntries(view.entries, typeFilter, effectiveCategoryId),
     [view, typeFilter, effectiveCategoryId],
   );
+  const analytics = useMemo<HistoryAnalytics | null>(
+    () =>
+      view === undefined
+        ? null
+        : buildHistoryAnalytics(
+            view.monthKey,
+            view.entries,
+            selectedCategory?.kind === 'expense' ? selectedCategory.id : null,
+          ),
+    [view, selectedCategory],
+  );
+  const chartsVisible =
+    analytics !== null &&
+    isSpendingAnalyticsVisible(typeFilter, selectedCategory, analytics.totalSpentMinor);
   const sections = useMemo<HistorySection[]>(
     () =>
       view === undefined
@@ -114,6 +140,8 @@ export function HistoryScreen() {
         : groupHistoryEntries(filteredEntries, localDate).map((group) => ({
             date: group.date,
             title: group.title,
+            spentMinor: group.spentMinor,
+            receivedMinor: group.receivedMinor,
             data: [...group.entries],
           })),
     [view, filteredEntries, localDate],
@@ -147,6 +175,10 @@ export function HistoryScreen() {
   const handleClearFilters = (): void => {
     setTypeFilter('all');
     setCategoryId(null);
+  };
+
+  const handleToggleCategory = (categoryIdToToggle: string): void => {
+    setCategoryId(effectiveCategoryId === categoryIdToToggle ? null : categoryIdToToggle);
   };
 
   const header = (
@@ -279,7 +311,7 @@ export function HistoryScreen() {
                       label={category.name}
                       selected={selected}
                       onPress={() => {
-                        setCategoryId(category.id);
+                        handleToggleCategory(category.id);
                       }}
                       icon={
                         <CategoryIcon
@@ -294,6 +326,24 @@ export function HistoryScreen() {
                 })}
               </ScrollView>
             </View>
+          ) : null}
+
+          {analytics === null || !filtersVisible ? null : chartsVisible ? (
+            <>
+              <CategoryBreakdownCard
+                breakdown={analytics.breakdown}
+                totalSpentMinor={analytics.totalSpentMinor}
+                focusedCategoryId={effectiveCategoryId}
+                onToggleCategory={handleToggleCategory}
+              />
+              <SpendChartCard mode={chartMode} onModeChange={setChartMode} analytics={analytics} />
+            </>
+          ) : view.entries.length > 0 && analytics.totalSpentMinor === 0 ? (
+            <Card testID="history-no-spending-card">
+              <Text style={[type.body, { color: colors.textSecondary }]}>
+                {en.history.analytics.noSpending}
+              </Text>
+            </Card>
           ) : null}
         </>
       ) : null}
@@ -357,18 +407,34 @@ export function HistoryScreen() {
             testID={`history-entry-${item.entry.id}`}
           />
         )}
-        renderSectionHeader={({ section }) => (
-          <Text
-            accessibilityRole="header"
-            style={[
-              type.label,
-              styles.sectionHeader,
-              { color: colors.textSecondary, backgroundColor: colors.background },
-            ]}
-          >
-            {section.title}
-          </Text>
-        )}
+        renderSectionHeader={({ section }) => {
+          const totalsText = formatDayTotals(section.spentMinor, section.receivedMinor);
+          return (
+            <View
+              testID={`history-section-header-${section.date}`}
+              style={[styles.sectionHeader, { backgroundColor: colors.background }]}
+            >
+              <Text
+                accessibilityRole="header"
+                style={[type.label, styles.sectionTitle, { color: colors.textSecondary }]}
+              >
+                {section.title}
+              </Text>
+              {totalsText.length > 0 ? (
+                <Text
+                  testID={`history-day-total-${section.date}`}
+                  style={[
+                    type.amountSmall,
+                    styles.sectionTotal,
+                    { color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+                  ]}
+                >
+                  {totalsText}
+                </Text>
+              ) : null}
+            </View>
+          );
+        }}
         ListHeaderComponent={header}
         ListEmptyComponent={emptyComponent ?? <View />}
         stickySectionHeadersEnabled={false}
@@ -450,7 +516,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
     paddingTop: spacing.md,
     paddingBottom: spacing.xs,
+  },
+  sectionTitle: {
+    flexShrink: 1,
+  },
+  sectionTotal: {
+    flexShrink: 0,
+    textAlign: 'right',
+    maxWidth: '65%',
   },
 });

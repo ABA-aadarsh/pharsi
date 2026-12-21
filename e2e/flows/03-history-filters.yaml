@@ -68,57 +68,171 @@ appId: com.pharsi.app
 - assertVisible:
     id: 'history-summary-received'
     text: 'Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-breakdown-card'
+    direction: DOWN
+- assertVisible:
+    id: 'history-breakdown-card'
+- scrollUntilVisible:
+    element:
+      id: 'history-chart-card'
+    direction: DOWN
+- assertVisible:
+    id: 'history-chart-card'
+- scrollUntilVisible:
+    element:
+      id: 'history-breakdown-row-preset_expense_food_drink'
+    direction: UP
+- tapOn:
+    id: 'history-breakdown-row-preset_expense_food_drink'
+- scrollUntilVisible:
+    element:
+      text: '−.*Rs.*100'
+    direction: DOWN
+- assertVisible: '−.*Rs.*100'
+- assertNotVisible: '−.*Rs.*50'
+- assertNotVisible: '\+.*Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-chart-mode-weekly'
+    direction: UP
+- tapOn:
+    id: 'history-chart-mode-weekly'
+- assertVisible:
+    id: 'history-weekly-bars'
+- tapOn:
+    id: 'history-chart-mode-daily'
+- assertVisible:
+    id: 'history-daily-bars'
+- scrollUntilVisible:
+    element:
+      id: 'history-filter-category-preset_expense_food_drink'
+    direction: UP
+- tapOn:
+    id: 'history-filter-category-preset_expense_food_drink'
+- assertVisible:
+    id: 'history-filter-category-all'
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: 'history-filter-type-expenses'
+    direction: UP
 - tapOn:
     id: 'history-filter-type-expenses'
+- scrollUntilVisible:
+    element:
+      text: '−.*Rs.*100'
+    direction: DOWN
 - assertVisible: '−.*Rs.*100'
 - assertVisible: '−.*Rs.*50'
 - assertNotVisible: '\+.*Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-filter-type-income'
+    direction: UP
 - tapOn:
     id: 'history-filter-type-income'
+- scrollUntilVisible:
+    element:
+      text: '\+.*Rs.*1,000'
+    direction: DOWN
 - assertVisible: '\+.*Rs.*1,000'
 - assertNotVisible: '−.*Rs.*100'
 - assertNotVisible: '−.*Rs.*50'
+- scrollUntilVisible:
+    element:
+      id: 'history-filter-type-all'
+    direction: UP
 - tapOn:
     id: 'history-filter-type-all'
+- scrollUntilVisible:
+    element:
+      text: '−.*Rs.*100'
+    direction: DOWN
 - assertVisible: '−.*Rs.*100'
 - assertVisible: '−.*Rs.*50'
 - assertVisible: '\+.*Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-filter-category-preset_expense_transport'
+    direction: UP
 - tapOn:
     id: 'history-filter-category-preset_expense_transport'
+- scrollUntilVisible:
+    element:
+      text: '−.*Rs.*50'
+    direction: DOWN
 - assertVisible: '−.*Rs.*50'
 - assertNotVisible: '−.*Rs.*100'
 - assertNotVisible: '\+.*Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-summary-spent'
+    direction: UP
 - assertVisible:
     id: 'history-summary-spent'
     text: 'Rs.*150'
 - assertVisible:
     id: 'history-summary-received'
     text: 'Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-filter-type-expenses'
+    direction: UP
 - tapOn:
     id: 'history-filter-type-expenses'
+- scrollUntilVisible:
+    element:
+      id: 'history-category-filters'
+    direction: DOWN
 - swipe:
     from:
       id: 'history-category-filters'
     direction: LEFT
 - tapOn:
     id: 'history-filter-category-preset_income_salary'
+- scrollUntilVisible:
+    element:
+      text: 'Nothing matches these filters.'
+    direction: DOWN
 - assertVisible: 'Nothing matches these filters.'
+- scrollUntilVisible:
+    element:
+      id: 'history-clear-filters'
+    direction: DOWN
 - assertVisible:
     id: 'history-clear-filters'
 - tapOn:
     id: 'history-clear-filters'
+- scrollUntilVisible:
+    element:
+      text: '−.*Rs.*100'
+    direction: DOWN
 - assertVisible: '−.*Rs.*100'
 - assertVisible: '−.*Rs.*50'
 - assertVisible: '\+.*Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-category-filters'
+    direction: UP
 - swipe:
     from:
       id: 'history-category-filters'
     direction: RIGHT
 - tapOn:
     id: 'history-filter-category-all'
+- scrollUntilVisible:
+    element:
+      text: '−.*Rs.*100'
+    direction: DOWN
 - assertVisible: '−.*Rs.*100'
 - assertVisible: '−.*Rs.*50'
 - assertVisible: '\+.*Rs.*1,000'
+- scrollUntilVisible:
+    element:
+      id: 'history-next-month'
+    direction: UP
 - assertVisible:
     id: 'history-next-month'
     enabled: false

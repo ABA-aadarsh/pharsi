@@ -4,6 +4,7 @@
  */
 import { en, formatCopy } from '@/copy/en';
 import type { CategoryKind, IconKey } from '@/domain/categories';
+import type { SpendChartMode } from '@/domain/history-analytics';
 import {
   ageLabel,
   clockTimeLabel,
@@ -11,6 +12,14 @@ import {
   isBackupStale,
   type LocalDate,
 } from '@/domain/dates';
+import {
+  formatMoney,
+  formatSignedExpense,
+  formatSignedIncome,
+  toTotalMinorUnits,
+  ZERO_MINOR,
+  type MinorUnits,
+} from '@/domain/money';
 
 /** `1 record` / `{count} records`. */
 export function formatRecordCount(count: number): string {
@@ -225,6 +234,48 @@ export function budgetMonthOverByText(amount: string): string {
 /** `{amount} under` on a past month budget row. */
 export function budgetMonthUnderByText(amount: string): string {
   return formatCopy(en.budget.month.underBy, { amount });
+}
+
+/** Convert a non-negative total number to MinorUnits, falling back to zero. */
+function totalMinorOrZero(minor: number): MinorUnits {
+  return toTotalMinorUnits(minor) ?? ZERO_MINOR;
+}
+
+/** Share of month spending for a category: `N%`, `<1%` when positive but rounds to 0. */
+export function categoryShareText(spentMinor: number, totalMinor: number): string {
+  if (totalMinor <= 0 || spentMinor <= 0) return '0%';
+  const pct = Math.round((spentMinor * 100) / totalMinor);
+  if (spentMinor > 0 && pct === 0) return '<1%';
+  return `${String(pct)}%`;
+}
+
+/** Day totals: `− Rs X` (expense), `+ Rs Y` (income), `− Rs X · + Rs Y` (both), or ''. */
+export function formatDayTotals(spentMinor: number, receivedMinor: number): string {
+  const parts: string[] = [];
+  if (spentMinor > 0) parts.push(formatSignedExpense(totalMinorOrZero(spentMinor)));
+  if (receivedMinor > 0) parts.push(formatSignedIncome(totalMinorOrZero(receivedMinor)));
+  return parts.join(' \u00B7 ');
+}
+
+/** Weekly bucket label: `start–end` (en dash) when multiple days, else `start`. */
+export function weekRangeLabel(startDay: number, endDay: number): string {
+  return startDay < endDay ? `${String(startDay)}\u2013${String(endDay)}` : String(startDay);
+}
+
+/** Chart card subtitle for Daily or Weekly mode with pluralized day/week counts. */
+export function historyChartSubtitle(
+  mode: SpendChartMode,
+  totalMinor: number,
+  activeDays: number,
+  bucketCount: number,
+): string {
+  const total = formatMoney(totalMinorOrZero(totalMinor));
+  if (mode === 'daily') {
+    const days = activeDays === 1 ? '1 day' : `${String(activeDays)} days`;
+    return formatCopy(en.history.analytics.dailySubtitle, { total, days });
+  }
+  const weeks = bucketCount === 1 ? '1 week' : `${String(bucketCount)} weeks`;
+  return formatCopy(en.history.analytics.weeklySubtitle, { total, weeks });
 }
 
 /** Accessible label for an entry row: category, signed amount, optional note. */
