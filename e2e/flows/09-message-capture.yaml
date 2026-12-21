@@ -1,0 +1,146 @@
+appId: com.pharsi.app
+---
+- launchApp:
+    clearState: true
+- runFlow: subflows/onboard.yaml
+- assertVisible:
+    id: 'today-screen'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'settings-screen'
+- scrollUntilVisible:
+    element:
+      id: 'settings-capture-row'
+    direction: DOWN
+- tapOn:
+    id: 'settings-capture-row'
+- assertVisible:
+    id: 'capture-settings-screen'
+- assertVisible: 'Review payments from notifications'
+- assertVisible: 'Pharsi can suggest an entry when a payment app you choose shows a notification. Nothing is saved unless you review and save it.'
+- extendedWaitUntil:
+    visible:
+      id: 'capture-access-on'
+    timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: 'capture-allow-notifications-button'
+    commands:
+      - tapOn:
+          id: 'capture-allow-notifications-button'
+      - runFlow:
+          when:
+            visible: 'Allow'
+          commands:
+            - tapOn: 'Allow'
+- extendedWaitUntil:
+    visible:
+      id: 'capture-notifications-on'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'capture-choose-apps-button'
+    direction: DOWN
+- tapOn:
+    id: 'capture-choose-apps-button'
+- assertVisible:
+    id: 'capture-apps-screen'
+- tapOn:
+    id: 'capture-apps-search'
+- inputText: 'Pharsi Test Bank'
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: 'capture-app-row-com.pharsi.fixture'
+    timeout: 10000
+- tapOn:
+    id: 'capture-app-row-com.pharsi.fixture'
+- extendedWaitUntil:
+    visible:
+      id: 'capture-apps-save-button'
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: 'capture-apps-save-button'
+- extendedWaitUntil:
+    visible:
+      id: 'capture-settings-screen'
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: 'capture-apps-count'
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: 'capture-apps-count'
+      text: '1 app watched'
+    timeout: 15000
+- assertVisible:
+    id: 'capture-apps-count'
+    text: '1 app watched'
+- scrollUntilVisible:
+    element:
+      id: 'capture-watched-apps'
+    direction: DOWN
+- assertVisible:
+    id: 'capture-watched-apps'
+- assertVisible:
+    id: 'capture-watched-app-row-com.pharsi.fixture'
+- assertNotVisible: 'Ignore phrases'
+- assertNotVisible: 'Ignore similar'
+- launchApp:
+    appId: com.pharsi.fixture
+- swipe:
+    start: '80%, 1%'
+    end: '80%, 75%'
+    duration: 400
+- extendedWaitUntil:
+    visible: 'Possible expense: Rs.*1,250'
+    timeout: 15000
+- tapOn: 'Possible expense: Rs.*1,250'
+- extendedWaitUntil:
+    visible:
+      id: 'entry-capture-source'
+    timeout: 15000
+- assertVisible:
+    id: 'entry-capture-source'
+    text: 'From Pharsi Test Bank notification'
+- assertVisible:
+    id: 'add-amount-display'
+    text: 'Rs.*1,250'
+- assertVisible: 'Add expense'
+- tapOn:
+    id: 'category-chip-preset_expense_food_drink'
+- assertVisible:
+    id: 'entry-save-button'
+    enabled: true
+- tapOn:
+    id: 'entry-save-button'
+- assertVisible:
+    id: 'today-screen'
+- assertVisible:
+    id: 'today-spent-total'
+    text: 'Rs.*1,250'
+- assertVisible: '−.*Rs.*1,250'
+- tapOn:
+    id: 'tab-history'
+- assertVisible:
+    id: 'history-screen'
+- assertVisible:
+    id: 'history-summary-spent'
+    text: 'Rs.*1,250'
+- scrollUntilVisible:
+    element:
+      id: 'history-day-total-.*'
+      text: '−.*Rs.*1,250'
+    direction: DOWN
+- assertVisible:
+    id: 'history-day-total-.*'
+    text: '−.*Rs.*1,250'
+- assertVisible:
+    id: 'history-section-header-.*'
+- assertVisible: 'Food & Drink'
+- assertVisible:
+    id: 'history-entry-.*'

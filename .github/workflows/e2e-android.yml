@@ -82,6 +82,9 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Build notification fixture APK
+        run: bash e2e/build-notification-fixture.sh
+
       - name: Free disk space before emulator
         run: |
           set -euo pipefail

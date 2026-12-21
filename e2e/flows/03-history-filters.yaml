@@ -90,13 +90,22 @@ appId: com.pharsi.app
     element:
       text: '−.*Rs.*100'
     direction: DOWN
+- assertVisible:
+    id: 'history-section-header-.*'
+- assertVisible:
+    id: 'history-day-total-.*'
+    text: '−.*Rs.*100'
 - assertVisible: '−.*Rs.*100'
 - assertNotVisible: '−.*Rs.*50'
 - assertNotVisible: '\+.*Rs.*1,000'
 - scrollUntilVisible:
     element:
-      id: 'history-chart-mode-weekly'
+      id: 'history-chart-card'
     direction: UP
+- assertVisible:
+    id: 'history-chart-card'
+- assertVisible:
+    id: 'history-daily-bars'
 - tapOn:
     id: 'history-chart-mode-weekly'
 - assertVisible:

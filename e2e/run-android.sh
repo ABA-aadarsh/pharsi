@@ -41,6 +41,23 @@ wait_for_device() {
 wait_for_device
 adb install -r "$APK_PATH"
 
+FIXTURE_APK="$ROOT_DIR/dist/pharsi-fixture-source.apk"
+if [ -f "$FIXTURE_APK" ]; then
+  adb install -r "$FIXTURE_APK"
+  adb shell pm grant com.pharsi.fixture android.permission.POST_NOTIFICATIONS || true
+else
+  capture_flow_found=0
+  for candidate in e2e/flows/09-*.yaml e2e/flows/09-*.yml; do
+    if [ -e "$candidate" ]; then
+      capture_flow_found=1
+    fi
+  done
+  if [ "$capture_flow_found" -eq 1 ]; then
+    echo "Fixture APK not found: $FIXTURE_APK (required by the capture flow in e2e/flows/09-*.yaml; build it with bash e2e/build-notification-fixture.sh)" >&2
+    exit 1
+  fi
+fi
+
 export PATH="$HOME/.maestro/bin:$PATH"
 if ! command -v maestro >/dev/null 2>&1; then
   curl -Ls "https://get.maestro.mobile.dev" | bash
@@ -68,6 +85,16 @@ done < <(find e2e/flows -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \
 
 if [ "${#flows[@]}" -eq 0 ]; then
   echo "No Maestro flows found in e2e/flows" >&2
+  exit 1
+fi
+
+# Pre-grant Pharsi notification permission and notification listener access
+# before any flow runs. Flow 09 clears app state but system-level grants persist.
+wait_for_device
+adb shell pm grant com.pharsi.app android.permission.POST_NOTIFICATIONS || true
+if ! adb shell cmd notification allow_listener \
+  com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService; then
+  echo "Failed to allow notification listener access for com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService" >&2
   exit 1
 fi
 

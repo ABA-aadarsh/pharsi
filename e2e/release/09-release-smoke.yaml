@@ -58,6 +58,12 @@ appId: com.pharsi.app
     id: 'settings-screen'
 - scrollUntilVisible:
     element:
+      id: 'settings-capture-row'
+    direction: DOWN
+- assertVisible:
+    id: 'settings-capture-row'
+- scrollUntilVisible:
+    element:
       id: 'settings-about-version'
     direction: DOWN
 - assertVisible:
