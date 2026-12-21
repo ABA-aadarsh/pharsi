@@ -92,16 +92,33 @@ fi
 # before any flow runs. Flow 09 clears app state but system-level grants persist.
 wait_for_device
 adb shell pm grant com.pharsi.app android.permission.POST_NOTIFICATIONS || true
-if ! adb shell cmd notification allow_listener \
-  com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService; then
-  echo "Failed to allow notification listener access for com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService" >&2
-  exit 1
-fi
+allow_capture_listener() {
+  if ! adb shell cmd notification allow_listener \
+    com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService; then
+    echo "Failed to allow notification listener access for com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService" >&2
+    exit 1
+  fi
+  local listeners
+  listeners="$(adb shell settings get secure enabled_notification_listeners | tr -d '\r')"
+  echo "Enabled notification listeners: $listeners"
+  if ! printf '%s' "$listeners" | grep -q 'com.pharsi.app'; then
+    echo "Notification listener access was not granted to com.pharsi.app" >&2
+    exit 1
+  fi
+}
+allow_capture_listener()
 
 maestro_status=0
 for flow in "${flows[@]}"; do
   flow_log="$ARTIFACTS_DIR/$(basename "$flow").log"
   wait_for_device
+  if [[ "$(basename "$flow")" == 09-* ]]; then
+    # clearState inside a Maestro flow also clears Notification access, so the
+    # capture flow runs after a host-side clear and fresh grants instead.
+    adb shell pm clear com.pharsi.app >/dev/null
+    adb shell pm grant com.pharsi.app android.permission.POST_NOTIFICATIONS || true
+    allow_capture_listener
+  fi
   echo "Running $flow"
   if maestro test "$flow" 2>&1 | tee "$flow_log"; then
     continue

@@ -1,7 +1,9 @@
 appId: com.pharsi.app
 ---
-- launchApp:
-    clearState: true
+# Runs after host-side clear + fresh notification/listener grants in
+# e2e/run-android.sh, so onboarding starts fresh without clearState resetting
+# the host-granted Notification access.
+- launchApp
 - runFlow: subflows/onboard.yaml
 - assertVisible:
     id: 'today-screen'
