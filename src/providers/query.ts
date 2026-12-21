@@ -22,8 +22,7 @@ export const queryKeys = {
   entries: {
     all: ['entries'] as const,
     today: (localDate: string) => ['entries', 'today', localDate] as const,
-    history: (monthKey: number, type: string, categoryId: string | null) =>
-      ['entries', 'history', monthKey, type, categoryId] as const,
+    history: (monthKey: number) => ['entries', 'history', monthKey] as const,
     byId: (id: string) => ['entries', 'byId', id] as const,
   },
   categories: {

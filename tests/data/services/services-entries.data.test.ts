@@ -341,7 +341,7 @@ describe('entry service (data, sql.js)', () => {
     expect(trace?.context.source).toBe('today');
   });
 
-  it('builds History view with backdated earliest month, summary independent of filters, and ordered category options', async () => {
+  it('returns unfiltered History month entries, summary, and ordered category options', async () => {
     env.clock.setNow('2030-03-15T10:00:00.000Z');
     const onboarded = await env.services.settings.completeOnboarding({
       themeMode: 'system',
@@ -390,8 +390,6 @@ describe('entry service (data, sql.js)', () => {
       canGoPrevious: true,
       canGoNext: false,
       summary: { spent: 18_000, received: 50_000 },
-      kind: null,
-      categoryId: null,
     });
     expect(march.value.entries.map((view) => view.entry.id)).toEqual([
       transport.id,
@@ -405,34 +403,6 @@ describe('entry service (data, sql.js)', () => {
       GROCERIES,
       SALARY,
     ]);
-
-    const filtered = await env.services.entries.getHistoryView({
-      monthKey: 203003,
-      kind: 'expense',
-      categoryId: FOOD,
-    });
-    if (!filtered.ok) throw new Error('expected filtered history');
-    expect(filtered.value.entries.map((view) => view.entry.id)).toEqual([food.id]);
-    expect(filtered.value.summary).toEqual({ spent: 18_000, received: 50_000 });
-    expect(filtered.value.categoryOptions).toHaveLength(4);
-    expect(filtered.value.kind).toBe('expense');
-    expect(filtered.value.categoryId).toBe(FOOD);
-
-    const filteredEmpty = await env.services.entries.getHistoryView({
-      monthKey: 203003,
-      kind: 'expense',
-      categoryId: SALARY,
-    });
-    if (!filteredEmpty.ok) throw new Error('expected filtered empty history');
-    expect(filteredEmpty.value.entries).toEqual([]);
-    expect(filteredEmpty.value.summary).toEqual({ spent: 18_000, received: 50_000 });
-
-    const incomeOnly = await env.services.entries.getHistoryView({
-      monthKey: 203003,
-      kind: 'income',
-    });
-    if (!incomeOnly.ok) throw new Error('expected income history');
-    expect(incomeOnly.value.entries.map((view) => view.entry.id)).toEqual([salary.id]);
 
     const earliest = await env.services.entries.getHistoryView({ monthKey: 203001 });
     if (!earliest.ok) throw new Error('expected earliest history');
@@ -456,12 +426,34 @@ describe('entry service (data, sql.js)', () => {
       code: 'input_invalid',
       field: 'monthKey',
     });
-    const invalidKind = await env.services.entries.getHistoryView({
-      monthKey: 203003,
-      kind: 'other' as unknown as EntryKind,
-    });
-    expect(serviceValidation(invalidKind)).toMatchObject({ code: 'kind_invalid', field: 'kind' });
     expect((await env.logger.readLogs()).incidents).toHaveLength(0);
+  });
+
+  it('returns a month with only income entries without spending filtering', async () => {
+    env.clock.setNow('2030-03-15T10:00:00.000Z');
+    const onboarded = await env.services.settings.completeOnboarding({
+      themeMode: 'system',
+      reminderEnabled: false,
+      reminderHour: 21,
+      reminderMinute: 0,
+    });
+    if (!onboarded.ok) throw new Error('expected onboarding');
+    const salary = await env.services.entries.createEntry({
+      kind: 'income',
+      amountMinor: 50_000,
+      categoryId: SALARY,
+      note: null,
+      occurredOn: '2030-02-10',
+    });
+    if (!salary.ok) throw new Error('expected income entry');
+
+    const february = await env.services.entries.getHistoryView({ monthKey: 203002 });
+    if (!february.ok) throw new Error('expected february history');
+    expect(february.value.summary).toEqual({ spent: 0, received: 50_000 });
+    expect(february.value.entries.map((view) => view.entry.id)).toEqual([salary.value.id]);
+    expect(february.value.entries[0]?.category.id).toBe(SALARY);
+    expect(february.value.categoryOptions.map((category) => category.id)).toEqual([SALARY]);
+    expect(february.value.earliestMonthKey).toBe(203002);
   });
 
   it('falls back to the current month for History before onboarding completes', async () => {

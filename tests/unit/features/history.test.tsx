@@ -113,11 +113,6 @@ function historyFor(
   const monthEntries = allEntries.filter(
     (view) => monthKeyFromDate(view.entry.occurredOn) === monthKey,
   );
-  const filtered = monthEntries.filter(
-    (view) =>
-      (input.kind === undefined || view.entry.kind === input.kind) &&
-      (input.categoryId === undefined || view.entry.categoryId === input.categoryId),
-  );
   const categoryOptions = CATEGORY_ORDER.filter((category) =>
     monthEntries.some((view) => view.category.id === category.id),
   );
@@ -130,10 +125,8 @@ function historyFor(
     canGoPrevious: monthKey > earliestMonthKey,
     canGoNext: monthKey < currentMonthKey,
     summary: summarizeEntries(monthEntries.map((view) => view.entry)),
-    entries: filtered,
+    entries: monthEntries,
     categoryOptions,
-    kind: input.kind ?? null,
-    categoryId: input.categoryId ?? null,
   };
 }
 
@@ -149,8 +142,6 @@ function emptyView(overrides: Partial<HistoryView> = {}): HistoryView {
     summary: { spent: ZERO_MINOR, received: ZERO_MINOR },
     entries: [],
     categoryOptions: [],
-    kind: null,
-    categoryId: null,
     ...overrides,
   };
 }
@@ -255,6 +246,7 @@ describe('HistoryScreen', () => {
     await waitFor(() => {
       expect(screen.getByTestId('history-summary-spent')).toHaveTextContent('Rs\u00a0175');
     });
+    expect(getHistoryView).toHaveBeenCalledTimes(1);
 
     expect(screen.getByTestId('history-prev-month').props.accessibilityState).toMatchObject({
       disabled: false,
@@ -265,40 +257,40 @@ describe('HistoryScreen', () => {
 
     await fireEvent.press(screen.getByTestId('history-filter-type-expenses'));
     await waitFor(() => {
-      expect(getHistoryView).toHaveBeenLastCalledWith({
-        monthKey: DECEMBER,
-        kind: 'expense',
-        source: 'history',
-        trigger: 'screen_load',
-      });
       expect(screen.getByTestId('history-entry-entry-1')).toBeTruthy();
+      expect(screen.queryByTestId('history-entry-entry-3')).toBeNull();
     });
+    expect(getHistoryView).toHaveBeenCalledTimes(1);
+    expect(getHistoryView).toHaveBeenLastCalledWith({
+      monthKey: DECEMBER,
+      source: 'history',
+      trigger: 'screen_load',
+    });
+    expect(screen.queryByTestId('history-loading')).toBeNull();
+    expect(screen.queryByTestId('history-summary-loading')).toBeNull();
+
     await fireEvent.press(screen.getByTestId(`history-filter-category-${TRANSPORT.id}`));
     await waitFor(() => {
-      expect(getHistoryView).toHaveBeenLastCalledWith({
-        monthKey: DECEMBER,
-        kind: 'expense',
-        categoryId: TRANSPORT.id,
-        source: 'history',
-        trigger: 'screen_load',
-      });
       expect(screen.getByTestId('history-entry-entry-2')).toBeTruthy();
       expect(screen.queryByTestId('history-entry-entry-1')).toBeNull();
     });
+    expect(getHistoryView).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('history-loading')).toBeNull();
+    expect(screen.queryByTestId('history-summary-loading')).toBeNull();
 
     await fireEvent.press(screen.getByTestId('history-prev-month'));
     await waitFor(() => {
       expect(screen.getByTestId('history-month-label')).toHaveTextContent('November 2026');
-      expect(getHistoryView).toHaveBeenLastCalledWith({
-        monthKey: NOVEMBER,
-        kind: 'expense',
-        source: 'history',
-        trigger: 'screen_load',
-      });
     });
     await waitFor(() => {
       expect(screen.getByTestId('history-summary-spent')).toHaveTextContent('Rs\u00a025');
     });
+    expect(getHistoryView).toHaveBeenLastCalledWith({
+      monthKey: NOVEMBER,
+      source: 'history',
+      trigger: 'screen_load',
+    });
+    expect(getHistoryView).toHaveBeenCalledTimes(2);
     expect(
       screen.getByTestId('history-filter-category-all').props.accessibilityState,
     ).toMatchObject({ selected: true });
@@ -319,7 +311,6 @@ describe('HistoryScreen', () => {
     await waitFor(() => {
       expect(getHistoryView).toHaveBeenLastCalledWith({
         monthKey: OCTOBER,
-        kind: 'expense',
         source: 'history',
         trigger: 'screen_load',
       });
@@ -335,8 +326,6 @@ describe('HistoryScreen', () => {
     });
     expect(getHistoryView.mock.calls.map((call) => call[0].monthKey)).toEqual([
       DECEMBER,
-      DECEMBER,
-      DECEMBER,
       NOVEMBER,
       OCTOBER,
     ]);
@@ -350,6 +339,7 @@ describe('HistoryScreen', () => {
     await waitFor(() => {
       expect(screen.getByTestId('history-summary-spent')).toHaveTextContent('Rs\u00a0175');
     });
+    expect(getHistoryView).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(screen.getByTestId('history-filter-type-expenses'));
     await waitFor(() => {
@@ -394,13 +384,6 @@ describe('HistoryScreen', () => {
     expect(screen.getByTestId('history-clear-filters')).toBeTruthy();
     expect(screen.getByTestId('history-summary-spent')).toHaveTextContent('Rs\u00a0175');
     expect(screen.getByTestId('history-summary-received')).toHaveTextContent('Rs\u00a01,000');
-    expect(getHistoryView).toHaveBeenLastCalledWith({
-      monthKey: DECEMBER,
-      kind: 'expense',
-      categoryId: SALARY.id,
-      source: 'history',
-      trigger: 'screen_load',
-    });
 
     await fireEvent.press(screen.getByTestId('history-clear-filters'));
     await waitFor(() => {
@@ -409,11 +392,14 @@ describe('HistoryScreen', () => {
     });
     expect(screen.getByTestId('history-entry-entry-2')).toBeTruthy();
     expect(screen.getByTestId('history-entry-entry-3')).toBeTruthy();
+    expect(getHistoryView).toHaveBeenCalledTimes(1);
     expect(getHistoryView).toHaveBeenLastCalledWith({
       monthKey: DECEMBER,
       source: 'history',
       trigger: 'screen_load',
     });
+    expect(screen.queryByTestId('history-loading')).toBeNull();
+    expect(screen.queryByTestId('history-summary-loading')).toBeNull();
     expect(screen.getByTestId('history-filter-type-all').props.accessibilityState).toMatchObject({
       selected: true,
     });

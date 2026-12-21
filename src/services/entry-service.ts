@@ -31,11 +31,9 @@ import {
   earliestHistoryMonth,
   summarizeEntries,
   type Entry,
-  type EntryKind,
   type EntryTotals,
 } from '@/domain/entries';
 import { ok, err } from '@/domain/result';
-import { isKind } from '@/domain/validation';
 import type { Category } from '@/domain/categories';
 import type { ServiceResult } from '@/services/results';
 import {
@@ -64,8 +62,6 @@ export interface TodayView {
 
 export interface HistoryQueryInput {
   readonly monthKey: number;
-  readonly kind?: EntryKind;
-  readonly categoryId?: string;
   readonly source?: SafeSource;
   readonly trigger?: SafeTrigger;
 }
@@ -81,8 +77,6 @@ export interface HistoryView {
   readonly summary: EntryTotals;
   readonly entries: readonly EntryView[];
   readonly categoryOptions: readonly Category[];
-  readonly kind: EntryKind | null;
-  readonly categoryId: string | null;
 }
 
 export interface ReadEntryOptions {
@@ -251,12 +245,6 @@ export function createEntryService(deps: BaseServiceDeps): EntryService {
         if (monthKey === null) {
           return err(validationError('input_invalid', { field: 'monthKey' }));
         }
-        if (input.kind !== undefined && !isKind(input.kind)) {
-          return err(validationError('kind_invalid', { field: 'kind' }));
-        }
-        const kind: EntryKind | null = input.kind ?? null;
-        const categoryId = input.categoryId ?? null;
-
         const snapshot = takeClockSnapshot(deps.clock);
         const settingsResult = await loadSettingsRow(deps.db);
         if (!settingsResult.ok) return settingsResult;
@@ -280,12 +268,6 @@ export function createEntryService(deps: BaseServiceDeps): EntryService {
             monthCategories.push(view.category);
           }
         }
-        const views = allViews.filter(
-          (view) =>
-            (kind === null || view.entry.kind === kind) &&
-            (categoryId === null || view.entry.categoryId === categoryId),
-        );
-
         const rangeResult = await getEntryDateRange(deps.db);
         if (!rangeResult.ok) return mapDbResult(rangeResult);
         const minDate = rangeResult.value.min;
@@ -304,10 +286,8 @@ export function createEntryService(deps: BaseServiceDeps): EntryService {
           canGoPrevious: monthKey > earliestMonthKey,
           canGoNext: monthKey < currentMonthKey,
           summary: summarizeEntries(allEntries),
-          entries: views,
+          entries: allViews,
           categoryOptions: orderHistoryCategoryOptions(monthCategories),
-          kind,
-          categoryId,
         });
       });
     },

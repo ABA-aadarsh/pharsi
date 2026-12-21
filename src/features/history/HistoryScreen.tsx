@@ -5,7 +5,7 @@
  * summary ignoring filters, type/category filters, grouped SectionList, empty
  * and filtered-empty states, skeletons, and ErrorState keeping the selector.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
@@ -17,12 +17,16 @@ import { useTheme, useTypography } from '@/design/theme';
 import { layout, radii, spacing } from '@/design/tokens';
 import {
   addMonths,
-  dateLabel,
   monthKeyFromDate,
   monthLabelLong,
   type LocalDate,
   type MonthKey,
 } from '@/domain/dates';
+import {
+  filterHistoryEntries,
+  groupHistoryEntries,
+  type HistoryTypeFilter,
+} from '@/domain/history-analytics';
 import { useBootstrap } from '@/providers/bootstrap-context';
 import { useGlobalNotice } from '@/providers/GlobalNoticeProvider';
 import { useIncidentSheet } from '@/providers/IncidentSheetProvider';
@@ -39,8 +43,6 @@ import { MoneyText } from '@/ui/MoneyText';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { SkeletonBlock } from '@/ui/Skeleton';
 
-type TypeFilter = 'all' | 'expense' | 'income';
-
 interface HistorySection {
   readonly date: LocalDate;
   readonly title: string;
@@ -48,7 +50,7 @@ interface HistorySection {
 }
 
 const TYPE_FILTERS: readonly {
-  readonly value: TypeFilter;
+  readonly value: HistoryTypeFilter;
   readonly label: string;
   readonly testID: string;
 }[] = [
@@ -56,23 +58,6 @@ const TYPE_FILTERS: readonly {
   { value: 'expense', label: en.history.filter.expenses, testID: 'history-filter-type-expenses' },
   { value: 'income', label: en.history.filter.income, testID: 'history-filter-type-income' },
 ];
-
-function buildSections(entries: readonly EntryView[], todayLocal: LocalDate): HistorySection[] {
-  const sections: HistorySection[] = [];
-  for (const view of entries) {
-    const last = sections[sections.length - 1];
-    if (last !== undefined && last.date === view.entry.occurredOn) {
-      last.data.push(view);
-    } else {
-      sections.push({
-        date: view.entry.occurredOn,
-        title: dateLabel(view.entry.occurredOn, todayLocal),
-        data: [view],
-      });
-    }
-  }
-  return sections;
-}
 
 export function HistoryScreen() {
   const theme = useTheme();
@@ -86,18 +71,16 @@ export function HistoryScreen() {
 
   const currentMonthKey = monthKeyFromDate(localDate);
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>(() => monthKeyFromDate(localDate));
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<HistoryTypeFilter>('all');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [fallbackEarliestMonth, setFallbackEarliestMonth] = useState<MonthKey | null>(null);
 
   const historyQuery = useQuery({
-    queryKey: queryKeys.entries.history(selectedMonth, typeFilter, categoryId),
+    queryKey: queryKeys.entries.history(selectedMonth),
     queryFn: () =>
       runServiceQuery(() =>
         services.entries.getHistoryView({
           monthKey: selectedMonth,
-          ...(typeFilter !== 'all' ? { kind: typeFilter } : {}),
-          ...(categoryId !== null ? { categoryId } : {}),
           source: 'history',
           trigger: 'screen_load',
         }),
@@ -116,7 +99,25 @@ export function HistoryScreen() {
   const monthHasRecords =
     view !== undefined && view.monthKey === selectedMonth && view.categoryOptions.length > 0;
   const filtersVisible = !loadFailed && monthHasRecords;
-  const sections = view !== undefined ? buildSections(view.entries, localDate) : [];
+  const selectedCategory =
+    view?.categoryOptions.find((category) => category.id === categoryId) ?? null;
+  const effectiveCategoryId = selectedCategory?.id ?? null;
+  const filteredEntries = useMemo(
+    () =>
+      view === undefined ? [] : filterHistoryEntries(view.entries, typeFilter, effectiveCategoryId),
+    [view, typeFilter, effectiveCategoryId],
+  );
+  const sections = useMemo<HistorySection[]>(
+    () =>
+      view === undefined
+        ? []
+        : groupHistoryEntries(filteredEntries, localDate).map((group) => ({
+            date: group.date,
+            title: group.title,
+            data: [...group.entries],
+          })),
+    [view, filteredEntries, localDate],
+  );
 
   const retryAsync = async (): Promise<void> => {
     await historyQuery.refetch();
@@ -264,14 +265,14 @@ export function HistoryScreen() {
               >
                 <Chip
                   label={en.history.filter.allCategories}
-                  selected={categoryId === null}
+                  selected={effectiveCategoryId === null}
                   onPress={() => {
                     setCategoryId(null);
                   }}
                   testID="history-filter-category-all"
                 />
                 {view.categoryOptions.map((category) => {
-                  const selected = categoryId === category.id;
+                  const selected = effectiveCategoryId === category.id;
                   return (
                     <Chip
                       key={category.id}
@@ -325,7 +326,7 @@ export function HistoryScreen() {
         title={en.history.empty.title}
         body={en.history.empty.body}
       />
-    ) : view.entries.length === 0 ? (
+    ) : filteredEntries.length === 0 ? (
       <View testID="history-filtered-empty" style={styles.filteredEmpty}>
         <Text style={[type.body, styles.filteredEmptyText, { color: colors.textSecondary }]}>
           {en.history.filteredEmpty}

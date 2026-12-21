@@ -31,13 +31,8 @@ describe('React Query configuration and keys', () => {
 
   it('exposes the architecture query key constants', () => {
     expect(queryKeys.entries.today('2026-12-17')).toEqual(['entries', 'today', '2026-12-17']);
-    expect(queryKeys.entries.history(202612, 'all', null)).toEqual([
-      'entries',
-      'history',
-      202612,
-      'all',
-      null,
-    ]);
+    expect(queryKeys.entries.history(202612)).toEqual(['entries', 'history', 202612]);
+    expect(queryKeys.entries.history(202612)).toHaveLength(3);
     expect(queryKeys.entries.byId('id-1')).toEqual(['entries', 'byId', 'id-1']);
     expect(queryKeys.categories.all).toEqual(['categories']);
     expect(queryKeys.categories.list('expense')).toEqual(['categories', 'expense']);
