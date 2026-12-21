@@ -106,7 +106,7 @@ allow_capture_listener() {
     exit 1
   fi
 }
-allow_capture_listener()
+allow_capture_listener
 
 maestro_status=0
 for flow in "${flows[@]}"; do
