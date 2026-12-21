@@ -36,6 +36,7 @@ import {
   createFakeFilePicker,
   createFakeIdGenerator,
   createFakeLogSink,
+  createFakeMessageCapturePort,
   createFakeNotificationScheduler,
   createFakeSqliteOpener,
   createMemoryFileStore,
@@ -44,6 +45,7 @@ import {
   type FakeFileExporter,
   type FakeFilePicker,
   type FakeLogSink,
+  type FakeMessageCapturePort,
   type FakeNotificationScheduler,
   type FakeSqliteOpener,
 } from '@/testing/platform-fakes';
@@ -110,6 +112,7 @@ export interface ServiceTestEnvironment {
   readonly clock: FakeClock;
   readonly ids: IdGenerator;
   readonly scheduler: FakeNotificationScheduler;
+  readonly messageCapture: FakeMessageCapturePort;
   readonly logger: ReturnType<typeof createLogger>;
   readonly sink: FakeLogSink;
   readonly services: ServiceContainer;
@@ -135,6 +138,7 @@ export interface ServiceEnvOptions {
   readonly opener?: SqliteOpener;
   readonly appInfo?: AppInfo;
   readonly liveDatabase?: OpenedSqliteDatabase | null;
+  readonly messageCapture?: FakeMessageCapturePort;
 }
 
 export async function createServiceEnv(
@@ -187,6 +191,7 @@ export async function createServiceEnv(
   const scheduler = createFakeNotificationScheduler({
     permission: options.permission ?? 'granted',
   });
+  const messageCapture = options.messageCapture ?? createFakeMessageCapturePort();
   const { logger, sink } = createTestLogger(clock, ids);
   const defaultFileExporter = createFakeFileExporter();
   const defaultFilePicker = createFakeFilePicker();
@@ -213,6 +218,7 @@ export async function createServiceEnv(
     ids,
     logger,
     notifications: scheduler,
+    messageCapture,
     fileExporter,
     filePicker,
     fileStore,
@@ -229,6 +235,7 @@ export async function createServiceEnv(
     clock,
     ids,
     scheduler,
+    messageCapture,
     logger,
     sink,
     services,

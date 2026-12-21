@@ -48,6 +48,12 @@ const VALID_MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN"/>
+      <category android:name="android.intent.category.LAUNCHER"/>
+    </intent>
+  </queries>
   <application
       android:name=".MainApplication"
       android:allowBackup="false"
@@ -63,6 +69,21 @@ const VALID_MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
+    <service
+        android:name="expo.modules.messagecapture.NotificationCaptureService"
+        android:exported="false"
+        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService"/>
+      </intent-filter>
+    </service>
+    <receiver
+        android:name="expo.modules.messagecapture.CaptureDeleteReceiver"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="com.pharsi.app.action.CAPTURE_DISMISSED"/>
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>
 `;
@@ -170,7 +191,10 @@ describe('Android manifest verification (scripts/verify-android-manifest.mjs)', 
     ],
     [
       'a missing launcher activity',
-      VALID_MANIFEST.replace('android.intent.action.MAIN', 'android.intent.action.VIEW'),
+      VALID_MANIFEST.replace(
+        '      <intent-filter>\n        <action android:name="android.intent.action.MAIN"/>\n        <category android:name="android.intent.category.LAUNCHER"/>\n      </intent-filter>\n    </activity>',
+        '      <intent-filter>\n        <action android:name="android.intent.action.VIEW"/>\n        <category android:name="android.intent.category.LAUNCHER"/>\n      </intent-filter>\n    </activity>',
+      ),
       'no MAIN/LAUNCHER activity',
     ],
   ] as const)('fails for %s', (_label, manifestXml, expectedMessage) => {
@@ -193,6 +217,14 @@ describe('Android manifest verification (scripts/verify-android-manifest.mjs)', 
     'android.permission.WRITE_CONTACTS',
     'android.permission.READ_EXTERNAL_STORAGE',
     'android.permission.WRITE_EXTERNAL_STORAGE',
+    'android.permission.RECEIVE_SMS',
+    'android.permission.READ_SMS',
+    'android.permission.SEND_SMS',
+    'android.permission.RECEIVE_MMS',
+    'android.permission.RECEIVE_WAP_PUSH',
+    'android.permission.QUERY_ALL_PACKAGES',
+    'android.permission.BIND_ACCESSIBILITY_SERVICE',
+    'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
     'android.permission.INTERNET',
     'android.permission.SYSTEM_ALERT_WINDOW',
   ])('fails when forbidden permission %s is declared', (permissionName) => {
@@ -334,6 +366,132 @@ describe('Android manifest verification (scripts/verify-android-manifest.mjs)', 
     });
     expect(missingValue.status).toBe(1);
     expect(missingValue.stderr).toContain('requires a path value');
+  });
+
+  it('accepts relative service and receiver class names', () => {
+    const relativeManifest = VALID_MANIFEST.replace(
+      'android:name="expo.modules.messagecapture.NotificationCaptureService"',
+      'android:name=".NotificationCaptureService"',
+    ).replace(
+      'android:name="expo.modules.messagecapture.CaptureDeleteReceiver"',
+      'android:name=".CaptureDeleteReceiver"',
+    );
+
+    const result = runVerifierOnContent(relativeManifest, VALID_RULES);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('capture NotificationListenerService');
+  });
+
+  it.each([
+    [
+      'a missing NotificationListenerService',
+      VALID_MANIFEST.replace(/    <service[\s\S]*?<\/service>\n/, ''),
+      'Required NotificationListenerService is missing',
+    ],
+    [
+      'a duplicate listener service',
+      VALID_MANIFEST.replace(
+        '  </application>',
+        `    <service
+        android:name="expo.modules.messagecapture.NotificationCaptureService"
+        android:exported="false"
+        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService"/>
+      </intent-filter>
+    </service>
+  </application>`,
+      ),
+      'Expected exactly one <service>',
+    ],
+    [
+      'a wrong listener service action',
+      VALID_MANIFEST.replace(
+        'android.service.notification.NotificationListenerService',
+        'android.intent.action.VIEW',
+      ),
+      'Required NotificationListenerService is missing',
+    ],
+    [
+      'a wrong listener service class',
+      VALID_MANIFEST.replace(
+        'android:name="expo.modules.messagecapture.NotificationCaptureService"',
+        'android:name="expo.modules.messagecapture.OtherService"',
+      ),
+      'android:name must resolve to expo.modules.messagecapture.NotificationCaptureService',
+    ],
+    [
+      'an exported listener service',
+      VALID_MANIFEST.replace(
+        '        android:exported="false"\n        android:permission=',
+        '        android:exported="true"\n        android:permission=',
+      ),
+      'Notification listener service must set android:exported="false"',
+    ],
+    [
+      'a listener service missing BIND_NOTIFICATION_LISTENER_SERVICE',
+      VALID_MANIFEST.replace(
+        '        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">\n',
+        '>\n',
+      ),
+      'Notification listener service must set android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"',
+    ],
+    [
+      'a listener service with the wrong permission',
+      VALID_MANIFEST.replace(
+        'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"',
+        'android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"',
+      ),
+      'Notification listener service must set android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"',
+    ],
+    [
+      'a missing CaptureDeleteReceiver',
+      VALID_MANIFEST.replace(/    <receiver[\s\S]*?<\/receiver>\n/, ''),
+      'Required capture delete receiver is missing',
+    ],
+    [
+      'a wrong capture delete receiver class',
+      VALID_MANIFEST.replace(
+        'android:name="expo.modules.messagecapture.CaptureDeleteReceiver"',
+        'android:name="expo.modules.messagecapture.OtherReceiver"',
+      ),
+      'Required capture delete receiver is missing',
+    ],
+    [
+      'an exported capture delete receiver',
+      VALID_MANIFEST.replace(
+        'android:name="expo.modules.messagecapture.CaptureDeleteReceiver"\n        android:exported="false"',
+        'android:name="expo.modules.messagecapture.CaptureDeleteReceiver"\n        android:exported="true"',
+      ),
+      'Capture delete receiver must set android:exported="false"',
+    ],
+    [
+      'missing queries',
+      VALID_MANIFEST.replace(/  <queries>[\s\S]*?<\/queries>\n/, ''),
+      'missing <queries>',
+    ],
+    [
+      'queries without MAIN action',
+      VALID_MANIFEST.replace(
+        '  <queries>\n    <intent>\n      <action android:name="android.intent.action.MAIN"/>',
+        '  <queries>\n    <intent>\n      <action android:name="android.intent.action.VIEW"/>',
+      ),
+      '<queries> must contain an <intent>',
+    ],
+    [
+      'queries without LAUNCHER category',
+      VALID_MANIFEST.replace(
+        '      <action android:name="android.intent.action.MAIN"/>\n      <category android:name="android.intent.category.LAUNCHER"/>\n    </intent>\n  </queries>',
+        '      <action android:name="android.intent.action.MAIN"/>\n      <category android:name="android.intent.category.DEFAULT"/>\n    </intent>\n  </queries>',
+      ),
+      '<queries> must contain an <intent>',
+    ],
+  ] as const)('fails for %s', (_label, manifestXml, expectedMessage) => {
+    const result = runVerifierOnContent(manifestXml, VALID_RULES);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(expectedMessage);
   });
 
   it('discovers the newest merged release manifest and default rules resource under android/', () => {

@@ -45,6 +45,8 @@ describe('React Query configuration and keys', () => {
     expect(queryKeys.diagnostics).toEqual(['diagnostics']);
     expect(queryKeys.reminderState).toEqual(['reminderState']);
     expect(queryKeys.backupStatus).toEqual(['backupStatus']);
+    expect(queryKeys.capture.all).toEqual(['capture']);
+    expect(queryKeys.capture.settings).toEqual(['capture', 'settings']);
   });
 
   it('invalidates the four write prefixes and local-date/reminder queries', async () => {

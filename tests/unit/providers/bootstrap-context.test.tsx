@@ -47,6 +47,7 @@ describe('Bootstrap context / AppRuntimeProvider', () => {
     const context = captured as unknown as BootstrapContextValue;
     expect(context.services).toBe(harness.services);
     expect(context.runtime.container).toBe(harness.services);
+    expect(typeof context.services.capture.getSettingsView).toBe('function');
     expect(context.themePreference).toBe('dark');
 
     await act(async () => {

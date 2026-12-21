@@ -47,6 +47,14 @@ import {
   type SafeReason,
 } from '@/domain/errors';
 import { err, ok } from '@/domain/result';
+import type {
+  CaptureNativeConfig,
+  CaptureNativeStatus,
+  CaptureServiceHealth,
+  InstalledAppInfo,
+  MessageCapturePort,
+  PendingCaptureCandidate,
+} from '@/platform/message-capture';
 
 function testUuid(value: number): string {
   const hex = (value % 0xffffffffffff).toString(16).padStart(12, '0');
@@ -798,6 +806,276 @@ export function createFakeNotificationScheduler(
   };
 
   return scheduler;
+}
+
+// ---------------------------------------------------------------------------
+// Message capture port fake
+// ---------------------------------------------------------------------------
+
+export type FakeMessageCaptureOperation =
+  | 'getStatus'
+  | 'openNotificationAccessSettings'
+  | 'openAppNotificationSettings'
+  | 'listInstalledApps'
+  | 'getAppIcon'
+  | 'syncConfig'
+  | 'takeCapture'
+  | 'consumeServiceFailures';
+
+export interface FakeMessageCaptureStatusState {
+  notificationAccessGranted: boolean;
+  notificationsEnabled: boolean;
+}
+
+export interface FakeMessageCaptureHealthState {
+  failures: number;
+  lastStep: CaptureServiceHealth['lastStep'];
+  lastReason: CaptureServiceHealth['lastReason'];
+}
+
+export interface FakeMessageCapturePortState {
+  status: FakeMessageCaptureStatusState;
+  apps: InstalledAppInfo[];
+  icons: Map<string, string | null>;
+  config: { sourcePackages: string[] };
+  pending: Map<string, PendingCaptureCandidate>;
+  health: FakeMessageCaptureHealthState;
+}
+
+/** Replacements for individual port operations; call log and failures still run. */
+export type FakeMessageCaptureOverrides = Partial<MessageCapturePort>;
+
+export interface FakeMessageCapturePortOptions {
+  /** Initial native status; both flags default to true. */
+  readonly status?: Partial<CaptureNativeStatus>;
+  readonly apps?: readonly InstalledAppInfo[];
+  readonly icons?: Readonly<Record<string, string | null>>;
+  readonly config?: Partial<CaptureNativeConfig>;
+  readonly pending?: readonly PendingCaptureCandidate[];
+  readonly health?: Partial<CaptureServiceHealth>;
+  /** Replace an operation's in-memory behaviour; the call is still recorded. */
+  readonly overrides?: FakeMessageCaptureOverrides;
+}
+
+export interface FakeMessageCapturePort extends MessageCapturePort {
+  /** Ordered call log, including operation arguments for keyed calls. */
+  readonly calls: string[];
+  /** Configs passed to syncConfig in call order. */
+  readonly syncConfigCalls: CaptureNativeConfig[];
+  readonly openedAppSettingsPackages: string[];
+  readonly iconRequests: string[];
+  readonly takeCaptureIds: string[];
+  openedAccessSettingsCount: number;
+  readonly state: FakeMessageCapturePortState;
+  setStatus(next: Partial<CaptureNativeStatus>): void;
+  setApps(apps: readonly InstalledAppInfo[]): void;
+  setIcon(packageName: string, base64Png: string | null): void;
+  setConfig(config: Partial<CaptureNativeConfig>): void;
+  setPending(candidates: readonly PendingCaptureCandidate[]): void;
+  setHealth(next: Partial<CaptureServiceHealth>): void;
+  failNext(operation: FakeMessageCaptureOperation, error?: Error): void;
+  failAlways(operation: FakeMessageCaptureOperation, error?: Error): void;
+  clearFailures(): void;
+}
+
+function makeMessageCaptureFailure(operation: FakeMessageCaptureOperation): Error {
+  return new Error(`Fake message capture ${operation} failure`);
+}
+
+/**
+ * In-memory MessageCapturePort fake: status flags, installed apps, icon map,
+ * mirrored source config, pending candidates keyed by id, and service health
+ * counters. Consumed failures reset health like the native store; syncConfig
+ * records a copy and updates state; takeCapture removes and returns copies.
+ */
+export function createFakeMessageCapturePort(
+  options: FakeMessageCapturePortOptions = {},
+): FakeMessageCapturePort {
+  const calls: string[] = [];
+  const syncConfigCalls: CaptureNativeConfig[] = [];
+  const openedAppSettingsPackages: string[] = [];
+  const iconRequests: string[] = [];
+  const takeCaptureIds: string[] = [];
+  const failures = new Map<
+    FakeMessageCaptureOperation,
+    { readonly error: Error; readonly once: boolean }
+  >();
+  const overrides = options.overrides ?? {};
+
+  const state: FakeMessageCapturePortState = {
+    status: {
+      notificationAccessGranted: options.status?.notificationAccessGranted ?? true,
+      notificationsEnabled: options.status?.notificationsEnabled ?? true,
+    },
+    apps: (options.apps ?? []).map((app) => ({ ...app })),
+    icons: new Map<string, string | null>(
+      Object.entries(options.icons ?? {}).map(([packageName, icon]) => [packageName, icon]),
+    ),
+    config: { sourcePackages: [...(options.config?.sourcePackages ?? [])] },
+    pending: new Map<string, PendingCaptureCandidate>(
+      (options.pending ?? []).map((candidate) => [candidate.id, { ...candidate }]),
+    ),
+    health: {
+      failures: options.health?.failures ?? 0,
+      lastStep: options.health?.lastStep ?? null,
+      lastReason: options.health?.lastReason ?? null,
+    },
+  };
+
+  const takeFailure = (operation: FakeMessageCaptureOperation): Error | null => {
+    const entry = failures.get(operation);
+    if (entry === undefined) return null;
+    if (entry.once) failures.delete(operation);
+    return entry.error;
+  };
+
+  const port: FakeMessageCapturePort = {
+    calls,
+    syncConfigCalls,
+    openedAppSettingsPackages,
+    iconRequests,
+    takeCaptureIds,
+    openedAccessSettingsCount: 0,
+    state,
+
+    setStatus(next: Partial<CaptureNativeStatus>): void {
+      state.status = { ...state.status, ...next };
+    },
+
+    setApps(apps: readonly InstalledAppInfo[]): void {
+      state.apps = apps.map((app) => ({ ...app }));
+    },
+
+    setIcon(packageName: string, base64Png: string | null): void {
+      state.icons.set(packageName, base64Png);
+    },
+
+    setConfig(config: Partial<CaptureNativeConfig>): void {
+      state.config = {
+        sourcePackages:
+          config.sourcePackages !== undefined
+            ? [...config.sourcePackages]
+            : [...state.config.sourcePackages],
+      };
+    },
+
+    setPending(candidates: readonly PendingCaptureCandidate[]): void {
+      state.pending = new Map(
+        candidates.map((candidate) => [candidate.id, { ...candidate }] as const),
+      );
+    },
+
+    setHealth(next: Partial<CaptureServiceHealth>): void {
+      state.health = {
+        failures: next.failures ?? state.health.failures,
+        lastStep: next.lastStep !== undefined ? next.lastStep : state.health.lastStep,
+        lastReason: next.lastReason !== undefined ? next.lastReason : state.health.lastReason,
+      };
+    },
+
+    failNext(operation: FakeMessageCaptureOperation, error?: Error): void {
+      failures.set(operation, {
+        error: error ?? makeMessageCaptureFailure(operation),
+        once: true,
+      });
+    },
+
+    failAlways(operation: FakeMessageCaptureOperation, error?: Error): void {
+      failures.set(operation, {
+        error: error ?? makeMessageCaptureFailure(operation),
+        once: false,
+      });
+    },
+
+    clearFailures(): void {
+      failures.clear();
+    },
+
+    getStatus(): CaptureNativeStatus {
+      calls.push('getStatus');
+      const failure = takeFailure('getStatus');
+      if (failure !== null) throw failure;
+      if (overrides.getStatus !== undefined) return overrides.getStatus();
+      return { ...state.status };
+    },
+
+    openNotificationAccessSettings(): void {
+      calls.push('openNotificationAccessSettings');
+      const failure = takeFailure('openNotificationAccessSettings');
+      if (failure !== null) throw failure;
+      if (overrides.openNotificationAccessSettings !== undefined) {
+        overrides.openNotificationAccessSettings();
+        return;
+      }
+      port.openedAccessSettingsCount += 1;
+    },
+
+    openAppNotificationSettings(packageName: string): void {
+      calls.push(`openAppNotificationSettings:${packageName}`);
+      openedAppSettingsPackages.push(packageName);
+      const failure = takeFailure('openAppNotificationSettings');
+      if (failure !== null) throw failure;
+      if (overrides.openAppNotificationSettings !== undefined) {
+        overrides.openAppNotificationSettings(packageName);
+      }
+    },
+
+    async listInstalledApps(): Promise<readonly InstalledAppInfo[]> {
+      calls.push('listInstalledApps');
+      const failure = takeFailure('listInstalledApps');
+      if (failure !== null) throw failure;
+      if (overrides.listInstalledApps !== undefined) return overrides.listInstalledApps();
+      return state.apps.map((app) => ({ ...app }));
+    },
+
+    async getAppIcon(packageName: string): Promise<string | null> {
+      calls.push(`getAppIcon:${packageName}`);
+      iconRequests.push(packageName);
+      const failure = takeFailure('getAppIcon');
+      if (failure !== null) throw failure;
+      if (overrides.getAppIcon !== undefined) return overrides.getAppIcon(packageName);
+      return state.icons.get(packageName) ?? null;
+    },
+
+    syncConfig(config: CaptureNativeConfig): void {
+      calls.push('syncConfig');
+      const failure = takeFailure('syncConfig');
+      if (failure !== null) throw failure;
+      const copy: CaptureNativeConfig = { sourcePackages: [...config.sourcePackages] };
+      syncConfigCalls.push(copy);
+      if (overrides.syncConfig !== undefined) {
+        overrides.syncConfig(config);
+        return;
+      }
+      state.config = { sourcePackages: [...config.sourcePackages] };
+    },
+
+    takeCapture(id: string): PendingCaptureCandidate | null {
+      calls.push(`takeCapture:${id}`);
+      takeCaptureIds.push(id);
+      const failure = takeFailure('takeCapture');
+      if (failure !== null) throw failure;
+      if (overrides.takeCapture !== undefined) return overrides.takeCapture(id);
+      const candidate = state.pending.get(id);
+      if (candidate === undefined) return null;
+      state.pending.delete(id);
+      return { ...candidate };
+    },
+
+    consumeServiceFailures(): CaptureServiceHealth {
+      calls.push('consumeServiceFailures');
+      const failure = takeFailure('consumeServiceFailures');
+      if (failure !== null) throw failure;
+      if (overrides.consumeServiceFailures !== undefined) {
+        return overrides.consumeServiceFailures();
+      }
+      const snapshot: CaptureServiceHealth = { ...state.health };
+      state.health = { failures: 0, lastStep: null, lastReason: null };
+      return snapshot;
+    },
+  };
+
+  return port;
 }
 
 // ---------------------------------------------------------------------------

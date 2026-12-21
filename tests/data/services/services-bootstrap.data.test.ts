@@ -22,6 +22,7 @@ import {
   createFakeFileExporter,
   createFakeFilePicker,
   createFakeIdGenerator,
+  createFakeMessageCapturePort,
   createFakeNotificationScheduler,
   createFakeSqliteOpener,
   createMemoryFileStore,
@@ -205,6 +206,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
       ids,
       logger,
       notifications,
+      messageCapture: createFakeMessageCapturePort(),
       fileExporter: createFakeFileExporter(),
       filePicker: createFakeFilePicker(),
       fileStore: createMemoryFileStore(),
@@ -242,6 +244,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
     expect(typeof app.categories.listCategories).toBe('function');
     expect(typeof app.budgets.getThisMonthView).toBe('function');
     expect(typeof app.reminders.reconcileReminder).toBe('function');
+    expect(typeof app.capture.getSettingsView).toBe('function');
     expect(typeof app.backup.exportBackup).toBe('function');
     expect(typeof app.csv.exportCsv).toBe('function');
     expect(typeof app.restore.applyRestore).toBe('function');
@@ -261,6 +264,7 @@ describe('app bootstrap service (data, temp-file sql.js opener)', () => {
       ids,
       logger,
       notifications,
+      messageCapture: createFakeMessageCapturePort(),
       fileExporter: createFakeFileExporter(),
       filePicker: createFakeFilePicker(),
       fileStore: createMemoryFileStore(),

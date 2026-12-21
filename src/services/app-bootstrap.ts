@@ -30,8 +30,10 @@ import {
   type OpenedSqliteDatabase,
   type SqliteOpener,
 } from '@/platform/contracts';
+import type { MessageCapturePort } from '@/platform/message-capture';
 import { createBackupService, type BackupService } from '@/services/backup-service';
 import { createBudgetService, type BudgetService } from '@/services/budget-service';
+import { createCaptureService, type CaptureService } from '@/services/capture-service';
 import { createCategoryService, type CategoryService } from '@/services/category-service';
 import { createCsvService, type CsvService } from '@/services/csv-service';
 import {
@@ -56,6 +58,7 @@ export interface ServiceContainerDeps {
   readonly ids: IdGenerator;
   readonly logger: DiagnosticsLogger;
   readonly notifications: NotificationScheduler;
+  readonly messageCapture: MessageCapturePort;
   readonly fileExporter: FileExporter;
   readonly filePicker: FilePicker;
   readonly fileStore: AppFileStore;
@@ -76,6 +79,7 @@ export interface ServiceContainer {
   readonly csv: CsvService;
   readonly restore: RestoreService;
   readonly diagnostics: DiagnosticsService;
+  readonly capture: CaptureService;
 }
 
 /** Build all application services for one database handle and environment. */
@@ -104,6 +108,11 @@ export function createServiceContainer(deps: ServiceContainerDeps): ServiceConta
     categories: createCategoryService(baseDeps),
     budgets: createBudgetService(baseDeps),
     reminders: createReminderService({ ...baseDeps, notifications: deps.notifications }),
+    capture: createCaptureService({
+      ...baseDeps,
+      port: deps.messageCapture,
+      notifications: deps.notifications,
+    }),
     backup: createBackupService({
       ...baseDeps,
       fileExporter: deps.fileExporter,
@@ -151,6 +160,7 @@ export interface AppBootstrapDependencies {
   readonly ids: IdGenerator;
   readonly logger: DiagnosticsLogger;
   readonly notifications: NotificationScheduler;
+  readonly messageCapture: MessageCapturePort;
   readonly fileExporter: FileExporter;
   readonly filePicker: FilePicker;
   readonly fileStore: AppFileStore;
@@ -186,6 +196,7 @@ export function createAppBootstrapper(dependencies: AppBootstrapDependencies): A
       ids: dependencies.ids,
       logger: dependencies.logger,
       notifications: dependencies.notifications,
+      messageCapture: dependencies.messageCapture,
       fileExporter: dependencies.fileExporter,
       filePicker: dependencies.filePicker,
       fileStore: dependencies.fileStore,

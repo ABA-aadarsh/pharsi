@@ -7,11 +7,12 @@ import { Alert, AppState } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { en } from '@/copy/en';
 import { localDateOf, type LocalDate } from '@/domain/dates';
-import type { AppFailure } from '@/domain/errors';
+import type { AppFailure, SafeTrigger } from '@/domain/errors';
 import { ThemeProvider } from '@/design/theme';
 import type { ThemePreference } from '@/design/tokens';
 import { fireAndForget } from '@/core/event-action';
 import type { ReminderReconcileOutcome } from '@/services/reminder-service';
+import type { ServiceContainer } from '@/services/app-bootstrap';
 import type { ServiceResult } from '@/services/results';
 import type { SettingsView } from '@/services/settings-service';
 import {
@@ -282,6 +283,7 @@ export function AppLifecycle() {
   const { showGlobalNotice } = useGlobalNotice();
   const lastDateRef = useRef<LocalDate>(localDate);
   const startupDoneRef = useRef(false);
+  const previousContainerRef = useRef<ServiceContainer | null>(null);
 
   const surfaceResult = useCallback(
     (result: ServiceResult<ReminderReconcileOutcome>): void => {
@@ -299,6 +301,39 @@ export function AppLifecycle() {
     [showGlobalNotice],
   );
 
+  const noticeHandlersRef = useRef({ showGlobalNotice, surfaceUnexpected });
+  useEffect(() => {
+    noticeHandlersRef.current = { showGlobalNotice, surfaceUnexpected };
+  }, [showGlobalNotice, surfaceUnexpected]);
+
+  // Mirror capture config to the native listener on startup and after a
+  // restore swaps the container, then consume native service health. Keyed
+  // strictly on container identity so query invalidations do not resync.
+  useEffect(() => {
+    const container = runtime.container;
+    const previous = previousContainerRef.current;
+    previousContainerRef.current = container;
+    const trigger: SafeTrigger =
+      previous !== null && previous !== container ? 'restore_complete' : 'app_start';
+    const run = async (): Promise<void> => {
+      const handlers = noticeHandlersRef.current;
+      const syncResult = await container.capture.syncConfig({ source: 'capture', trigger });
+      if (!syncResult.ok) {
+        const view = incidentViewFromError(syncResult.error);
+        if (view !== null) handlers.showGlobalNotice(view, { throttled: true });
+      }
+      const consumeResult = await container.capture.consumeServiceFailures({
+        source: 'capture',
+        trigger: 'app_start',
+      });
+      if (!consumeResult.ok) {
+        const view = incidentViewFromError(consumeResult.error);
+        if (view !== null) handlers.showGlobalNotice(view, { throttled: true });
+      }
+    };
+    fireAndForget(run(), noticeHandlersRef.current.surfaceUnexpected);
+  }, [runtime.container]);
+
   useEffect(() => {
     if (startupDoneRef.current) return;
     startupDoneRef.current = true;
@@ -314,10 +349,25 @@ export function AppLifecycle() {
     fireAndForget(run(), surfaceUnexpected);
   }, [refreshTimeZone, reconcileReminder, surfaceResult, surfaceUnexpected]);
 
+  const consumeCaptureFailures = useCallback((): void => {
+    const work = async (): Promise<void> => {
+      const result = await runtime.container.capture.consumeServiceFailures({
+        source: 'capture',
+        trigger: 'app_foreground',
+      });
+      if (!result.ok) {
+        const view = incidentViewFromError(result.error);
+        if (view !== null) showGlobalNotice(view, { throttled: true });
+      }
+    };
+    fireAndForget(work(), surfaceUnexpected);
+  }, [runtime.container, showGlobalNotice, surfaceUnexpected]);
+
   useEffect(() => {
     let previousState = AppState.currentState;
     const runForeground = async (): Promise<void> => {
       refreshTimeZone();
+      consumeCaptureFailures();
       const after = localDateOf(runtime.clock.now(), runtime.clock.timeZone());
       if (after !== lastDateRef.current) {
         lastDateRef.current = after;
@@ -343,6 +393,7 @@ export function AppLifecycle() {
   }, [
     runtime.clock,
     refreshTimeZone,
+    consumeCaptureFailures,
     reconcileReminder,
     queryClient,
     surfaceResult,

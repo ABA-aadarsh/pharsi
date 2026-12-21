@@ -28,6 +28,7 @@ import { filePicker } from '@/platform/file-picker';
 import { expoFileStore } from '@/platform/file-store';
 import { systemIdGenerator } from '@/platform/ids';
 import { createLoggerStorage } from '@/platform/logger-sink';
+import { messageCapture } from '@/platform/message-capture';
 import { configureNotificationHandler, notificationScheduler } from '@/platform/notifications';
 import { sqliteOpener } from '@/platform/sqlite-opener';
 import { installGlobalErrorHandlers } from '@/providers/global-error-handlers';
@@ -156,6 +157,7 @@ function createProductionEnvironment(): ProductionEnvironment {
       ids,
       logger,
       notifications: notificationScheduler,
+      messageCapture,
       fileExporter,
       filePicker,
       fileStore: expoFileStore,

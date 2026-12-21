@@ -49,6 +49,7 @@ import {
   createFakeFileExporter,
   createFakeFilePicker,
   createFakeIdGenerator,
+  createFakeMessageCapturePort,
   createFakeNotificationScheduler,
   type FakeAppInfo,
   type FakeClock,
@@ -590,6 +591,7 @@ export async function createRestoreTestEnv(
   const scheduler = createFakeNotificationScheduler({
     permission: options.permission ?? 'granted',
   });
+  const messageCapture = createFakeMessageCapturePort();
   const appInfo = createFakeAppInfo();
   const filePicker = createFakeFilePicker();
   const fileExporter = createFakeFileExporter();
@@ -623,6 +625,7 @@ export async function createRestoreTestEnv(
       ids,
       logger,
       notifications: scheduler,
+      messageCapture,
       fileExporter,
       filePicker,
       fileStore: store,
@@ -694,6 +697,7 @@ export async function createRecoveryRestoreEnv(options: {
   const ids = createFakeIdGenerator(1);
   const { logger, sink } = createTestLogger(clock, ids);
   const scheduler = createFakeNotificationScheduler({ permission: 'granted' });
+  const messageCapture = createFakeMessageCapturePort();
   const appInfo = createFakeAppInfo();
   const filePicker = createFakeFilePicker();
   const fileExporter = createFakeFileExporter();
@@ -707,6 +711,7 @@ export async function createRecoveryRestoreEnv(options: {
       ids,
       logger,
       notifications: scheduler,
+      messageCapture,
       fileExporter,
       filePicker,
       fileStore: store,

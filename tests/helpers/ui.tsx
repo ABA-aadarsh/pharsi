@@ -8,7 +8,9 @@ import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { render, type RenderResult } from '@testing-library/react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 import { createLogger, type Logger, type LogStorage } from '@/core/logger';
+import { mappedFailure } from '@/core/operations';
 import type { LogIncidentRecord } from '@/domain/diagnostics';
+import { validateSourcePackages } from '@/domain/capture';
 import { ZERO_MINOR } from '@/domain/money';
 import { err, ok } from '@/domain/result';
 import { IncidentCode, cancelled, validationError, type AppFailure } from '@/domain/errors';
@@ -34,11 +36,17 @@ import {
 } from '@/services/diagnostics-service';
 import type { RestoreService } from '@/services/restore-service';
 import type { ServiceContainer } from '@/services/app-bootstrap';
+import type { CaptureService } from '@/services/capture-service';
 import { ThemeProvider } from '@/design/theme';
 import { AppRuntimeProvider } from '@/providers/AppProviders';
 import type { BootstrapRuntime } from '@/providers/runtime-types';
 import type { AppSettings } from '@/providers/bootstrap-context';
-import { createFakeClock, createFakeIdGenerator, type FakeClock } from '@/testing/platform-fakes';
+import {
+  createFakeClock,
+  createFakeIdGenerator,
+  createFakeMessageCapturePort,
+  type FakeClock,
+} from '@/testing/platform-fakes';
 
 export const TEST_METRICS: Metrics = {
   frame: { x: 0, y: 0, width: 360, height: 640 },
@@ -136,6 +144,7 @@ export interface FakeServiceOverrides {
   readonly csv?: Partial<CsvService>;
   readonly restore?: Partial<RestoreService>;
   readonly diagnostics?: Partial<DiagnosticsService>;
+  readonly capture?: Partial<CaptureService>;
 }
 
 function backupView(settings: AppSettings, clock: FakeClock): SettingsView['backup'] {
@@ -377,6 +386,162 @@ function createFakeServices(
     ...overrides.diagnostics,
   };
 
+  const capturePort = createFakeMessageCapturePort();
+  let captureConfig: { sourcePackages: readonly string[] } = { sourcePackages: [] };
+  const capture: CaptureService = {
+    getSettingsView() {
+      try {
+        const status = capturePort.getStatus();
+        return Promise.resolve(
+          ok({
+            config: { sourcePackages: [...captureConfig.sourcePackages] },
+            notificationAccessGranted: status.notificationAccessGranted,
+            pharsiNotificationsEnabled: status.notificationsEnabled,
+            ownPermissionStatus: 'granted' as const,
+          }),
+        );
+      } catch (_error) {
+        return Promise.resolve(
+          err(
+            mappedFailure(IncidentCode.CAPTURE_STATUS_CHECK_FAILED, {
+              phase: 'capture',
+              step: 'read_config',
+              reason: 'unavailable',
+            }),
+          ),
+        );
+      }
+    },
+    saveWatchedApps(input) {
+      const validated = validateSourcePackages(input.packageNames);
+      if (!validated.ok) return Promise.resolve(err(validated.error));
+      captureConfig = { sourcePackages: validated.value };
+      try {
+        capturePort.syncConfig({ sourcePackages: validated.value });
+      } catch (_error) {
+        return Promise.resolve(
+          err(
+            mappedFailure(IncidentCode.CAPTURE_SYNC_FAILED, {
+              phase: 'capture',
+              step: 'config_sync',
+              reason: 'unavailable',
+            }),
+          ),
+        );
+      }
+      return Promise.resolve(ok({ sourcePackages: [...captureConfig.sourcePackages] }));
+    },
+    syncConfig() {
+      try {
+        capturePort.syncConfig({ sourcePackages: captureConfig.sourcePackages });
+      } catch (_error) {
+        return Promise.resolve(
+          err(
+            mappedFailure(IncidentCode.CAPTURE_SYNC_FAILED, {
+              phase: 'capture',
+              step: 'config_sync',
+              reason: 'unavailable',
+            }),
+          ),
+        );
+      }
+      return Promise.resolve(ok({ sourcePackages: [...captureConfig.sourcePackages] }));
+    },
+    async listInstalledApps() {
+      try {
+        return ok(await capturePort.listInstalledApps());
+      } catch (_error) {
+        return err(
+          mappedFailure(IncidentCode.CAPTURE_APPS_LIST_FAILED, {
+            phase: 'capture',
+            step: 'list_apps',
+            reason: 'unavailable',
+          }),
+        );
+      }
+    },
+    async getAppIcon(packageName) {
+      try {
+        return ok(await capturePort.getAppIcon(packageName));
+      } catch (_error) {
+        return ok(null);
+      }
+    },
+    takeCapture(id) {
+      try {
+        const candidate = capturePort.takeCapture(id);
+        if (candidate === null) return Promise.resolve(ok(null));
+        const occurredOn = toLocalDate(candidate.occurredOn);
+        if (occurredOn === null) {
+          return Promise.resolve(
+            err(
+              mappedFailure(IncidentCode.CAPTURE_READ_FAILED, {
+                phase: 'capture',
+                step: 'take_capture',
+                reason: 'invalid_settings',
+              }),
+            ),
+          );
+        }
+        return Promise.resolve(
+          ok({
+            id: candidate.id,
+            sourcePackage: candidate.sourcePackage,
+            sourceAppLabel: candidate.sourceAppLabel,
+            kind: candidate.kind,
+            amountMinor: candidate.amountMinor,
+            occurredOn,
+            capturedAt: candidate.capturedAt,
+          }),
+        );
+      } catch (_error) {
+        return Promise.resolve(
+          err(
+            mappedFailure(IncidentCode.CAPTURE_READ_FAILED, {
+              phase: 'capture',
+              step: 'take_capture',
+              reason: 'unavailable',
+            }),
+          ),
+        );
+      }
+    },
+    consumeServiceFailures() {
+      try {
+        const health = capturePort.consumeServiceFailures();
+        if (health.failures > 0) {
+          const safeStep =
+            health.lastStep === null
+              ? 'parse_notification'
+              : health.lastStep === 'config_read'
+                ? 'read_config'
+                : health.lastStep;
+          return Promise.resolve(
+            err(
+              mappedFailure(IncidentCode.CAPTURE_SERVICE_FAILED, {
+                phase: 'capture',
+                step: safeStep,
+                reason: health.lastReason ?? 'unknown',
+              }),
+            ),
+          );
+        }
+        return Promise.resolve(ok({ failures: 0 }));
+      } catch (_error) {
+        return Promise.resolve(
+          err(
+            mappedFailure(IncidentCode.CAPTURE_SERVICE_FAILED, {
+              phase: 'capture',
+              step: 'consume_service_health',
+              reason: 'os_error',
+            }),
+          ),
+        );
+      }
+    },
+    ...overrides.capture,
+  };
+
   return {
     database: {} as unknown as AppDatabase,
     settings,
@@ -388,6 +553,7 @@ function createFakeServices(
     csv,
     restore,
     diagnostics,
+    capture,
   };
 }
 

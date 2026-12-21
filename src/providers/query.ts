@@ -41,6 +41,10 @@ export const queryKeys = {
   diagnostics: ['diagnostics'] as const,
   reminderState: ['reminderState'] as const,
   backupStatus: ['backupStatus'] as const,
+  capture: {
+    all: ['capture'] as const,
+    settings: ['capture', 'settings'] as const,
+  },
 } as const;
 
 /** QueryClient with retries disabled, no focus refetch, and 5-minute GC time. */
