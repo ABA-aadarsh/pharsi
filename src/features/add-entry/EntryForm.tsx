@@ -22,7 +22,7 @@ import { useRouter } from 'expo-router';
 import { Calendar, NotebookPen } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { en } from '@/copy/en';
+import { en, formatCopy } from '@/copy/en';
 import type { IncidentNoticeView } from '@/copy/presenters';
 import { createAsyncEventHandler, fireAndForget } from '@/core/event-action';
 import { useTheme, useTypography } from '@/design/theme';
@@ -52,7 +52,7 @@ import {
   keypadStateFromMinor,
   type KeypadState,
 } from '@/domain/keypad';
-import { NBSP } from '@/domain/money';
+import { NBSP, isValidAmountMinor } from '@/domain/money';
 import { useBootstrap } from '@/providers/bootstrap-context';
 import { useGlobalNotice } from '@/providers/GlobalNoticeProvider';
 import { useIncidentSheet } from '@/providers/IncidentSheetProvider';
@@ -76,15 +76,44 @@ import { SkeletonBlock } from '@/ui/Skeleton';
 import { TextField } from '@/ui/TextField';
 import { showConfirmDialog } from '@/ui/confirm';
 
-export type EntryFormMode = 'add' | 'edit';
+export type EntryFormMode = 'add' | 'edit' | 'capture';
 type DateMode = 'today' | 'yesterday' | 'custom';
 
-export interface EntryFormProps {
-  readonly mode: EntryFormMode;
-  readonly initialKind: EntryKind;
-  /** Required when mode is `edit`; omitted for new entries. */
-  readonly entryView?: EntryView;
+/** Prefilled candidate values for the capture review flow (capture spec §4.3). */
+export interface CaptureDraft {
+  readonly amountMinor: number;
+  readonly kind: EntryKind;
+  readonly occurredOn: LocalDate;
+  readonly sourceAppLabel: string;
 }
+
+interface EntryFormBaseProps {
+  /** Called after a successful save; defaults to `router.back()`. */
+  readonly onSaved?: () => void;
+}
+
+export interface AddEntryFormProps extends EntryFormBaseProps {
+  readonly mode: 'add';
+  readonly initialKind: EntryKind;
+}
+
+export interface EditEntryFormProps extends EntryFormBaseProps {
+  readonly mode: 'edit';
+  readonly initialKind: EntryKind;
+  readonly entryView: EntryView;
+}
+
+export interface CaptureEntryFormProps extends EntryFormBaseProps {
+  readonly mode: 'capture';
+  readonly captureDraft: CaptureDraft;
+}
+
+/**
+ * Discriminated by `mode`: add/edit keep their existing required props, while
+ * capture requires a prefilled `captureDraft` and reports completion through
+ * `onSaved` (the capture screen routes to `/today` instead of popping).
+ */
+export type EntryFormProps = AddEntryFormProps | EditEntryFormProps | CaptureEntryFormProps;
 
 interface InitialDateState {
   readonly mode: DateMode;
@@ -92,17 +121,27 @@ interface InitialDateState {
 }
 
 function initialDateState(
-  entryView: EntryView | undefined,
+  occurredOn: LocalDate | null,
   now: Date,
   timeZone: string,
 ): InitialDateState {
-  if (entryView === undefined) return { mode: 'today', customDate: null };
+  if (occurredOn === null) return { mode: 'today', customDate: null };
   const today = localDateOf(now, timeZone);
   const yesterday = addDays(today, -1);
-  const occurredOn = entryView.entry.occurredOn;
   if (occurredOn === today) return { mode: 'today', customDate: null };
   if (occurredOn === yesterday) return { mode: 'yesterday', customDate: null };
   return { mode: 'custom', customDate: occurredOn };
+}
+
+function initialKeypadState(
+  initialEntry: EntryView | null,
+  captureDraft: CaptureDraft | null,
+): KeypadState {
+  if (initialEntry !== null) return keypadStateFromMinor(initialEntry.entry.amountMinor);
+  if (captureDraft !== null && isValidAmountMinor(captureDraft.amountMinor)) {
+    return keypadStateFromMinor(captureDraft.amountMinor);
+  }
+  return EMPTY_KEYPAD_STATE;
 }
 
 function localDateToPickerDate(date: LocalDate): Date {
@@ -132,7 +171,12 @@ function inlineValidationMessage(error: ValidationError): string | null {
   return INLINE_VALIDATION_MESSAGES[error.code] ?? null;
 }
 
-export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
+export function EntryForm(props: EntryFormProps) {
+  const { mode, onSaved } = props;
+  const captureDraft = props.mode === 'capture' ? props.captureDraft : null;
+  const initialEntry = props.mode === 'edit' ? props.entryView : null;
+  const initialKind: EntryKind =
+    props.mode === 'capture' ? props.captureDraft.kind : props.initialKind;
   const theme = useTheme();
   const type = useTypography();
   const insets = useSafeAreaInsets();
@@ -142,14 +186,15 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
   const { openIncident } = useIncidentSheet();
   const { showGlobalNotice } = useGlobalNotice();
   const colors = theme.colors;
-  const initialEntry = mode === 'edit' ? entryView : undefined;
-  const initialDate = initialDateState(initialEntry, runtime.clock.now(), runtime.clock.timeZone());
+  const initialDate = initialDateState(
+    initialEntry?.entry.occurredOn ?? captureDraft?.occurredOn ?? null,
+    runtime.clock.now(),
+    runtime.clock.timeZone(),
+  );
 
   const [kind, setKind] = useState<EntryKind>(() => initialEntry?.entry.kind ?? initialKind);
   const [keypadState, setKeypadState] = useState<KeypadState>(() =>
-    initialEntry !== undefined
-      ? keypadStateFromMinor(initialEntry.entry.amountMinor)
-      : EMPTY_KEYPAD_STATE,
+    initialKeypadState(initialEntry, captureDraft),
   );
   const [categoryId, setCategoryId] = useState<string | null>(
     () => initialEntry?.entry.categoryId ?? null,
@@ -165,7 +210,14 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
   const [inlineMessage, setInlineMessage] = useState<string | null>(null);
   const busyRef = useRef(false);
 
-  const source = mode === 'edit' ? 'edit' : 'add';
+  const source = mode === 'edit' ? 'edit' : mode === 'capture' ? 'capture' : 'add';
+  const finish = (): void => {
+    if (onSaved !== undefined) {
+      onSaved();
+      return;
+    }
+    router.back();
+  };
   const categoriesQuery = useQuery({
     queryKey: queryKeys.categories.recent(kind),
     queryFn: () =>
@@ -177,8 +229,8 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
   const parsedAmount = amountFromState(keypadState);
   const activeCategories = categoriesQuery.data ?? [];
   const initialCategory =
-    mode === 'edit' && entryView !== undefined && entryView.category.id === categoryId
-      ? entryView.category
+    mode === 'edit' && initialEntry !== null && initialEntry.category.id === categoryId
+      ? initialEntry.category
       : null;
   const selectedCategory: Category | null =
     activeCategories.find((category) => category.id === categoryId) ?? initialCategory;
@@ -190,20 +242,20 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
     selectedCategory.kind === kind &&
     (!selectedCategory.isArchived ||
       (mode === 'edit' &&
-        entryView !== undefined &&
-        kind === entryView.entry.kind &&
-        selectedCategory.id === entryView.entry.categoryId));
+        initialEntry !== null &&
+        kind === initialEntry.entry.kind &&
+        selectedCategory.id === initialEntry.entry.categoryId));
   const canSave = parsedAmount !== null && isCategoryValid;
   const showChooseCategory = parsedAmount !== null && !isCategoryValid;
 
   const title =
-    mode === 'add'
+    mode === 'edit'
       ? kind === 'income'
-        ? en.add.title.newIncome
-        : en.add.title.newExpense
-      : kind === 'income'
         ? en.add.title.editIncome
-        : en.add.title.editExpense;
+        : en.add.title.editExpense
+      : kind === 'income'
+        ? en.add.title.newIncome
+        : en.add.title.newExpense;
   const saveLabel =
     mode === 'edit'
       ? en.add.saveChanges
@@ -303,9 +355,9 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
         runtime.clock.timeZone(),
       );
       const submittedNote = note.length === 0 ? null : note;
-      if (mode === 'edit' && entryView !== undefined) {
+      if (mode === 'edit' && initialEntry !== null) {
         const result = await services.entries.updateEntry({
-          id: entryView.entry.id,
+          id: initialEntry.entry.id,
           kind,
           amountMinor: parsedAmount,
           categoryId: selectedCategory.id,
@@ -318,12 +370,12 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
           return;
         }
         if (!result.value.changed) {
-          router.back();
+          finish();
           return;
         }
         await invalidateAfterWrite(queryClient);
         showToast({ message: en.entry.changesSavedToast, mascot: true });
-        router.back();
+        finish();
         return;
       }
       const result = await services.entries.createEntry({
@@ -332,7 +384,7 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
         categoryId: selectedCategory.id,
         note: submittedNote,
         occurredOn,
-        source: 'add',
+        source: mode === 'capture' ? 'capture' : 'add',
       });
       if (!result.ok) {
         showOperationError(result.error);
@@ -343,7 +395,7 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
         message: kind === 'income' ? en.entry.incomeSavedToast : en.entry.expenseSavedToast,
         mascot: true,
       });
-      router.back();
+      finish();
     } catch (error: unknown) {
       showOperationError(error);
     } finally {
@@ -357,13 +409,13 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
   };
 
   const deleteAsync = async (): Promise<void> => {
-    if (busyRef.current || deleting || mode !== 'edit' || entryView === undefined) return;
+    if (busyRef.current || deleting || mode !== 'edit' || initialEntry === null) return;
     busyRef.current = true;
     setDeleting(true);
     setErrorView(null);
     setInlineMessage(null);
     try {
-      const result = await services.entries.deleteEntry(entryView.entry.id, {
+      const result = await services.entries.deleteEntry(initialEntry.entry.id, {
         source: 'edit',
         trigger: 'mutation',
       });
@@ -387,7 +439,7 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
   };
 
   const handleDeletePress = (): void => {
-    if (mode !== 'edit' || entryView === undefined || deleting) return;
+    if (mode !== 'edit' || initialEntry === null || deleting) return;
     showConfirmDialog({
       title: en.entry.delete.title,
       message: en.entry.delete.body,
@@ -396,6 +448,14 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
       destructive: true,
       onConfirm: handleDeleteConfirm,
     });
+  };
+
+  const handleClose = (): void => {
+    if (mode === 'capture') {
+      router.replace('/today');
+      return;
+    }
+    router.back();
   };
 
   const categoryErrorView = categoriesQuery.isError
@@ -418,9 +478,7 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
         <ScreenHeader
           mode="bar"
           title={title}
-          onClose={() => {
-            router.back();
-          }}
+          onClose={handleClose}
           closeLabel={en.add.closeA11y}
           leadingTestID="add-close-button"
           {...(mode === 'edit'
@@ -460,6 +518,14 @@ export function EntryForm({ mode, initialKind, entryView }: EntryFormProps) {
                 },
               ]}
             />
+            {captureDraft !== null ? (
+              <Text
+                testID="entry-capture-source"
+                style={[type.caption, styles.sourceCaption, { color: colors.textSecondary }]}
+              >
+                {formatCopy(en.capture.sourceCaption, { app: captureDraft.sourceAppLabel })}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.amountArea}>
@@ -689,6 +755,9 @@ const styles = StyleSheet.create({
   kindWrap: {
     paddingHorizontal: layout.screenHorizontalPadding,
     paddingTop: spacing.sm,
+  },
+  sourceCaption: {
+    marginTop: spacing.xs,
   },
   amountArea: {
     minHeight: 96,

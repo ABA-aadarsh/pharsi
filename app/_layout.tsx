@@ -197,6 +197,10 @@ function RootNavigator() {
         name="entry/[id]"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
       />
+      <Stack.Screen
+        name="capture/[id]"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen name="settings/categories" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/category-edit" options={{ presentation: 'card' }} />
       <Stack.Screen name="settings/backup" options={{ presentation: 'card' }} />

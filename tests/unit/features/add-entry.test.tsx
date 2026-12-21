@@ -17,6 +17,7 @@ import type {
 import type { CategoryService } from '@/services/category-service';
 import type { ServiceResult } from '@/services/results';
 import { AddEntryScreen, EditEntryScreen } from '@/features/add-entry';
+import { EntryForm, type CaptureDraft } from '@/features/add-entry/EntryForm';
 import { createDeferred, makeAppFailure, renderWithProviders } from '../../helpers/ui';
 import { localDate, makeCategory, makeEntry, minor } from '../../helpers/domain';
 
@@ -228,6 +229,38 @@ async function pressAlertButton(
   if (typeof onPress !== 'function') return;
   const result: unknown = (onPress as () => unknown)();
   await Promise.resolve(result);
+}
+
+const CAPTURE_DRAFT: CaptureDraft = {
+  amountMinor: 125000,
+  kind: 'expense',
+  occurredOn: localDate('2026-12-17'),
+  sourceAppLabel: 'Pharsi Test Bank',
+};
+
+async function renderCaptureForm(
+  draft: CaptureDraft,
+  options: {
+    readonly entries?: Partial<EntryService>;
+    readonly categories?: Partial<CategoryService>;
+    readonly onSaved?: () => void;
+  } = {},
+) {
+  const listRecent = defaultListRecent();
+  const view = await renderWithProviders(
+    <EntryForm
+      mode="capture"
+      captureDraft={draft}
+      {...(options.onSaved !== undefined ? { onSaved: options.onSaved } : {})}
+    />,
+    {
+      overrides: {
+        entries: options.entries ?? {},
+        categories: { listRecent, ...(options.categories ?? {}) },
+      },
+    },
+  );
+  return { listRecent, ...view };
 }
 
 async function waitForEditForm(title: string): Promise<void> {
@@ -605,6 +638,226 @@ describe('AddEntryScreen', () => {
       source: 'add',
     });
     expect(screen.getByTestId('toast-mascot', { includeHiddenElements: true })).toBeTruthy();
+  });
+});
+
+describe('EntryForm capture mode', () => {
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockReplace.mockClear();
+    mockNavigate.mockClear();
+    mockBack.mockClear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('prefills amount, kind labels, caption, and empty category; saves with source capture and onSaved', async () => {
+    const onSaved = jest.fn();
+    const createEntry = jest.fn((_input: CreateEntryServiceInput): Promise<ServiceResult<Entry>> =>
+      Promise.resolve(ok(makeEntry())),
+    );
+    const { listRecent } = await renderCaptureForm(CAPTURE_DRAFT, {
+      entries: { createEntry },
+      onSaved,
+    });
+    await waitForChip(FOOD);
+
+    expect(screen.getByText(en.add.title.newExpense)).toBeTruthy();
+    expect(screen.getByText(en.add.saveExpense)).toBeTruthy();
+    expect(screen.getByTestId('add-amount-display')).toHaveTextContent('Rs\u00a01,250');
+    expect(screen.getByTestId('entry-capture-source')).toHaveTextContent(
+      'From Pharsi Test Bank notification',
+    );
+    expect(screen.queryByTestId('add-delete-button')).toBeNull();
+    expect(screen.getByTestId('entry-note-input').props.value).toBe('');
+    expect(screen.getByText(en.add.chooseCategory)).toBeTruthy();
+    expect(screen.getByTestId(`category-chip-${FOOD.id}`).props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    expect(screen.getByTestId('entry-save-button').props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+    expect(listRecent).toHaveBeenCalledWith('expense', {
+      source: 'capture',
+      trigger: 'screen_load',
+    });
+
+    await fireEvent.press(screen.getByTestId(`category-chip-${FOOD.id}`));
+    expect(screen.queryByText(en.add.chooseCategory)).toBeNull();
+    expect(screen.getByTestId('entry-save-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+    });
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() => {
+      expect(createEntry).toHaveBeenCalledTimes(1);
+    });
+    expect(createEntry).toHaveBeenCalledWith({
+      kind: 'expense',
+      amountMinor: 125000,
+      categoryId: FOOD.id,
+      note: null,
+      occurredOn: '2026-12-17',
+      source: 'capture',
+    });
+    await waitFor(() => {
+      expect(screen.getByText(en.entry.expenseSavedToast)).toBeTruthy();
+    });
+    expect(screen.getByTestId('toast-mascot', { includeHiddenElements: true })).toBeTruthy();
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('uses Add income labels and the income saved toast for an income draft', async () => {
+    const onSaved = jest.fn();
+    const createEntry = jest.fn((_input: CreateEntryServiceInput): Promise<ServiceResult<Entry>> =>
+      Promise.resolve(ok(makeEntry({ kind: 'income', categoryId: SALARY.id }))),
+    );
+    const { listRecent } = await renderCaptureForm(
+      {
+        ...CAPTURE_DRAFT,
+        kind: 'income',
+        amountMinor: 250050,
+        sourceAppLabel: 'Wage Wallet',
+      },
+      { entries: { createEntry }, onSaved },
+    );
+    await waitForChip(SALARY);
+
+    expect(screen.getByText(en.add.title.newIncome)).toBeTruthy();
+    expect(screen.getByText(en.add.saveIncome)).toBeTruthy();
+    expect(screen.getByTestId('add-amount-display')).toHaveTextContent('Rs\u00a02,500.50');
+    expect(screen.getByTestId('entry-capture-source')).toHaveTextContent(
+      'From Wage Wallet notification',
+    );
+    expect(screen.getByTestId('entry-kind-income').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    expect(screen.queryByTestId('add-delete-button')).toBeNull();
+    expect(listRecent).toHaveBeenCalledWith('income', {
+      source: 'capture',
+      trigger: 'screen_load',
+    });
+
+    await fireEvent.press(screen.getByTestId(`category-chip-${SALARY.id}`));
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() => {
+      expect(createEntry).toHaveBeenCalledWith({
+        kind: 'income',
+        amountMinor: 250050,
+        categoryId: SALARY.id,
+        note: null,
+        occurredOn: '2026-12-17',
+        source: 'capture',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText(en.entry.incomeSavedToast)).toBeTruthy();
+    });
+    expect(screen.getByTestId('toast-mascot', { includeHiddenElements: true })).toBeTruthy();
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it('reflects draft occurredOn in Yesterday or custom date chips and saves that date', async () => {
+    const yesterdayView = await renderCaptureForm({
+      ...CAPTURE_DRAFT,
+      occurredOn: localDate('2026-12-16'),
+    });
+    await waitForChip(FOOD);
+    expect(screen.getByTestId('entry-date-yesterday').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    expect(screen.getByTestId('entry-date-today').props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    expect(screen.getByTestId('entry-date-pick').props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    await yesterdayView.unmount();
+
+    const onSaved = jest.fn();
+    const createEntry = jest.fn((_input: CreateEntryServiceInput): Promise<ServiceResult<Entry>> =>
+      Promise.resolve(ok(makeEntry({ occurredOn: localDate('2026-12-10') }))),
+    );
+    await renderCaptureForm(
+      { ...CAPTURE_DRAFT, occurredOn: localDate('2026-12-10') },
+      { entries: { createEntry }, onSaved },
+    );
+    await waitForChip(FOOD);
+    expect(screen.getByText('10 Dec 2026')).toBeTruthy();
+    expect(screen.getByTestId('entry-date-pick').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    expect(screen.getByTestId('entry-date-today').props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    expect(screen.getByTestId('entry-date-yesterday').props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+
+    await fireEvent.press(screen.getByTestId(`category-chip-${FOOD.id}`));
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() => {
+      expect(createEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ occurredOn: '2026-12-10', source: 'capture' }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces to Today on close without saving, toast, or delete', async () => {
+    const onSaved = jest.fn();
+    const createEntry = jest.fn((_input: CreateEntryServiceInput): Promise<ServiceResult<Entry>> =>
+      Promise.resolve(ok(makeEntry())),
+    );
+    await renderCaptureForm(CAPTURE_DRAFT, { entries: { createEntry }, onSaved });
+    await waitForChip(FOOD);
+
+    expect(screen.queryByTestId('add-delete-button')).toBeNull();
+    await fireEvent.press(screen.getByTestId('add-close-button'));
+    expect(mockReplace).toHaveBeenCalledWith('/today');
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(createEntry).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    expect(screen.queryByTestId('error-notice')).toBeNull();
+  });
+
+  it('defaults onSaved to router.back() when capture mode saves without a callback', async () => {
+    const createEntry = jest.fn((_input: CreateEntryServiceInput): Promise<ServiceResult<Entry>> =>
+      Promise.resolve(ok(makeEntry())),
+    );
+    await renderCaptureForm(CAPTURE_DRAFT, { entries: { createEntry } });
+    await waitForChip(FOOD);
+    await fireEvent.press(screen.getByTestId(`category-chip-${FOOD.id}`));
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() => {
+      expect(createEntry).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(mockBack).toHaveBeenCalledTimes(1);
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('shows the capture source caption only in capture mode', async () => {
+    const captureView = await renderCaptureForm(CAPTURE_DRAFT);
+    await waitForChip(FOOD);
+    expect(screen.getByTestId('entry-capture-source')).toBeTruthy();
+    await captureView.unmount();
+
+    const addView = await renderAdd();
+    await waitForChip(FOOD);
+    expect(screen.queryByTestId('entry-capture-source')).toBeNull();
+    await addView.unmount();
+
+    const editView = await renderEdit({ entry: makeEntry(), category: FOOD });
+    await waitForEditForm(en.add.title.editExpense);
+    expect(screen.queryByTestId('entry-capture-source')).toBeNull();
+    await editView.unmount();
   });
 });
 
