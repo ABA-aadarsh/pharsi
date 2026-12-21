@@ -308,6 +308,45 @@ function makeHistoryView(overrides: Partial<BudgetHistoryView> = {}): BudgetHist
   };
 }
 
+const HISTORY_SCOPES: BudgetHistoryView['scopes'] = [
+  { target: { scope: 'overall' }, targetKey: 'overall', category: null },
+  { target: categoryTarget(FOOD.id), targetKey: FOOD.id, category: FOOD },
+  { target: categoryTarget(GROCERIES.id), targetKey: GROCERIES.id, category: GROCERIES },
+];
+
+function historyMonth(
+  monthKey: number,
+  labelLong: string,
+  labelShort: string,
+): BudgetHistoryView['months'][number] {
+  return {
+    ...monthRow({
+      monthKey,
+      labelShort,
+      actual: 1_000_000,
+      budget: 1_000_000,
+      status: 'on_budget',
+      difference: 0,
+    }),
+    labelLong,
+  };
+}
+
+function historyViewFor(
+  target: BudgetTarget,
+  months: readonly BudgetHistoryView['months'][number][],
+  overrides: Partial<BudgetHistoryView> = {},
+): BudgetHistoryView {
+  const targetKey = target.scope === 'overall' ? 'overall' : target.categoryId;
+  return makeHistoryView({
+    target,
+    targetKey,
+    scopes: HISTORY_SCOPES,
+    months,
+    ...overrides,
+  });
+}
+
 const SAMPLE_VERSION: BudgetVersion = {
   id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   targetKey: 'overall',
@@ -368,6 +407,29 @@ async function renderBudgets(options: RenderBudgetsOptions = {}) {
     setBudget,
     removeBudget,
   };
+}
+
+interface RenderedJsonNode {
+  readonly props?: { readonly testID?: unknown };
+  readonly children?: readonly (RenderedJsonNode | string)[] | null;
+}
+
+function renderedTestIDOrder(node: unknown, order: string[] = []): string[] {
+  if (Array.isArray(node)) {
+    for (const child of node) renderedTestIDOrder(child, order);
+    return order;
+  }
+  if (node === null || typeof node !== 'object') return order;
+  const typed = node as RenderedJsonNode;
+  if (typeof typed.props?.testID === 'string') order.push(typed.props.testID);
+  if (Array.isArray(typed.children)) {
+    for (const child of typed.children) renderedTestIDOrder(child, order);
+  }
+  return order;
+}
+
+function renderedTestIDOrderFromScreen(): string[] {
+  return renderedTestIDOrder(screen.toJSON());
 }
 
 async function pressKeypad(keys: readonly string[]): Promise<void> {
@@ -868,6 +930,301 @@ describe('BudgetsScreen History', () => {
     await waitFor(() => {
       expect(screen.getByText(en.budgets.history.empty.title)).toBeTruthy();
     });
+  });
+
+  it('keeps the chip row and previous month rows mounted while a scope switch is pending', async () => {
+    const deferred = createDeferred<ServiceResult<BudgetHistoryView>>();
+    const overallView = historyViewFor(
+      { scope: 'overall' },
+      [historyMonth(203007, 'July 2030', 'Jul 2030')],
+      { hasMoreThanSixMonths: true, totalCompleteMonthCount: 7 },
+    );
+    const foodView = historyViewFor(categoryTarget(FOOD.id), [
+      historyMonth(203006, 'June 2030', 'Jun 2030'),
+    ]);
+    const groceriesView = historyViewFor(categoryTarget(GROCERIES.id), [
+      historyMonth(203005, 'May 2030', 'May 2030'),
+    ]);
+    const getBudgetHistoryView = jest.fn(
+      (input: BudgetHistoryQueryInput): Promise<ServiceResult<BudgetHistoryView>> => {
+        if (input.target.scope === 'category') {
+          if (input.target.categoryId === GROCERIES.id) return Promise.resolve(ok(groceriesView));
+          return deferred.promise;
+        }
+        return Promise.resolve(ok(overallView));
+      },
+    );
+    await renderBudgets({
+      view: monthView({ hasAnyBudget: true, overall: overallRow(0, 10_000) }),
+      budgets: { getBudgetHistoryView },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-overall-card')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('budgets-segment-history'));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    });
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(screen.getByTestId('budget-history-six-month-note')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId(`budget-history-scope-${FOOD.id}`));
+    await waitFor(() => {
+      expect(getBudgetHistoryView).toHaveBeenCalledWith({
+        target: { scope: 'category', categoryId: FOOD.id },
+        source: 'budgets',
+        trigger: 'screen_load',
+      });
+    });
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(
+      screen.getByTestId(`budget-history-scope-${FOOD.id}`).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    expect(screen.queryByTestId('budget-history-month-203006')).toBeNull();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    expect(screen.getByTestId('budget-history-six-month-note')).toBeTruthy();
+    const pendingOrder = renderedTestIDOrderFromScreen();
+    expect(pendingOrder.indexOf('budget-history-scopes')).toBeGreaterThanOrEqual(0);
+    expect(pendingOrder.indexOf('budget-history-six-month-note')).toBeGreaterThan(
+      pendingOrder.indexOf('budget-history-scopes'),
+    );
+    expect(pendingOrder.indexOf('budget-history-month-203007')).toBeGreaterThan(
+      pendingOrder.indexOf('budget-history-six-month-note'),
+    );
+
+    await act(() => {
+      deferred.resolve(ok(foodView));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203006')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('budget-history-month-203007')).toBeNull();
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    expect(screen.queryByTestId('budget-history-six-month-note')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId(`budget-history-scope-${GROCERIES.id}`));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203005')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('budget-history-scope-overall'));
+    expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    expect(screen.getByTestId('budget-history-six-month-note')).toBeTruthy();
+  });
+
+  it('shows the error state below the chips on a failed scope switch and switches away without retrying', async () => {
+    const failure = makeAppFailure({
+      code: IncidentCode.DB_QUERY_FAILED,
+      operation: 'db.query',
+      incidentId: '99999999-9999-4999-8999-999999999999',
+    });
+    const overallView = historyViewFor(
+      { scope: 'overall' },
+      [historyMonth(203007, 'July 2030', 'Jul 2030')],
+      { hasMoreThanSixMonths: true, totalCompleteMonthCount: 7 },
+    );
+    const groceriesView = historyViewFor(categoryTarget(GROCERIES.id), [
+      historyMonth(203005, 'May 2030', 'May 2030'),
+    ]);
+    const getBudgetHistoryView = jest.fn(
+      (input: BudgetHistoryQueryInput): Promise<ServiceResult<BudgetHistoryView>> => {
+        if (input.target.scope === 'category') {
+          if (input.target.categoryId === FOOD.id) return Promise.resolve(err(failure));
+          if (input.target.categoryId === GROCERIES.id) return Promise.resolve(ok(groceriesView));
+        }
+        return Promise.resolve(ok(overallView));
+      },
+    );
+    await renderBudgets({
+      view: monthView({ hasAnyBudget: true, overall: overallRow(0, 10_000) }),
+      budgets: { getBudgetHistoryView },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-overall-card')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('budgets-segment-history'));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByTestId(`budget-history-scope-${FOOD.id}`));
+    await waitFor(() => {
+      expect(screen.getByTestId('error-state')).toBeTruthy();
+    });
+    expect(screen.getByText(/Code DB_QUERY_FAILED/)).toBeTruthy();
+    expect(screen.getByTestId('error-notice-retry')).toBeTruthy();
+    expect(screen.getByTestId('error-notice-details')).toBeTruthy();
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(screen.getByTestId('budget-history-scope-overall')).toBeTruthy();
+    expect(screen.getByTestId(`budget-history-scope-${GROCERIES.id}`)).toBeTruthy();
+    expect(
+      screen.getByTestId(`budget-history-scope-${FOOD.id}`).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(screen.queryByTestId('budget-history-month-203007')).toBeNull();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    expect(screen.getByTestId('budget-history-six-month-note')).toBeTruthy();
+    const errorOrder = renderedTestIDOrderFromScreen();
+    expect(errorOrder.indexOf('budget-history-scopes')).toBeGreaterThanOrEqual(0);
+    expect(errorOrder.indexOf('budget-history-six-month-note')).toBeGreaterThan(
+      errorOrder.indexOf('budget-history-scopes'),
+    );
+    expect(errorOrder.indexOf('error-state')).toBeGreaterThan(
+      errorOrder.indexOf('budget-history-six-month-note'),
+    );
+
+    await fireEvent.press(screen.getByTestId(`budget-history-scope-${GROCERIES.id}`));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203005')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('error-state')).toBeNull();
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    const foodCalls = getBudgetHistoryView.mock.calls.filter(
+      ([input]) => input.target.scope === 'category' && input.target.categoryId === FOOD.id,
+    );
+    expect(foodCalls).toHaveLength(1);
+  });
+
+  it('retries a failed scope switch from the error state below the chips', async () => {
+    const failure = makeAppFailure({
+      code: IncidentCode.DB_QUERY_FAILED,
+      operation: 'db.query',
+      incidentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    });
+    const overallView = historyViewFor({ scope: 'overall' }, [
+      historyMonth(203007, 'July 2030', 'Jul 2030'),
+    ]);
+    const foodView = historyViewFor(categoryTarget(FOOD.id), [
+      historyMonth(203006, 'June 2030', 'Jun 2030'),
+    ]);
+    let foodAttempts = 0;
+    const getBudgetHistoryView = jest.fn(
+      (input: BudgetHistoryQueryInput): Promise<ServiceResult<BudgetHistoryView>> => {
+        if (input.target.scope === 'category' && input.target.categoryId === FOOD.id) {
+          foodAttempts += 1;
+          if (foodAttempts === 1) return Promise.resolve(err(failure));
+          return Promise.resolve(ok(foodView));
+        }
+        return Promise.resolve(ok(overallView));
+      },
+    );
+    await renderBudgets({
+      view: monthView({ hasAnyBudget: true, overall: overallRow(0, 10_000) }),
+      budgets: { getBudgetHistoryView },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-overall-card')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('budgets-segment-history'));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByTestId(`budget-history-scope-${FOOD.id}`));
+    await waitFor(() => {
+      expect(screen.getByTestId('error-state')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('error-notice-details'));
+    await waitFor(() => {
+      expect(screen.getByTestId('incident-sheet')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('incident-sheet-close'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('incident-sheet')).toBeNull();
+    });
+
+    await fireEvent.press(screen.getByTestId('error-notice-retry'));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203006')).toBeTruthy();
+    });
+    expect(foodAttempts).toBe(2);
+    expect(screen.queryByTestId('error-state')).toBeNull();
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+  });
+
+  it('shows the History skeleton on initial load and then the loaded content', async () => {
+    const deferred = createDeferred<ServiceResult<BudgetHistoryView>>();
+    const getBudgetHistoryView = jest.fn(
+      (_input: BudgetHistoryQueryInput): Promise<ServiceResult<BudgetHistoryView>> =>
+        deferred.promise,
+    );
+    const overallView = historyViewFor({ scope: 'overall' }, [
+      historyMonth(203007, 'July 2030', 'Jul 2030'),
+    ]);
+    await renderBudgets({
+      view: monthView({ hasAnyBudget: true, overall: overallRow(0, 10_000) }),
+      budgets: { getBudgetHistoryView },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-overall-card')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('budgets-segment-history'));
+    await waitFor(() => {
+      expect(screen.getByTestId('budgets-history-loading')).toBeTruthy();
+    });
+    expect(screen.getByTestId('budgets-segment-history')).toBeTruthy();
+    expect(screen.queryByTestId('budget-history-scopes')).toBeNull();
+    const loadingOrder = renderedTestIDOrderFromScreen();
+    expect(loadingOrder.indexOf('budgets-history-loading')).toBeGreaterThan(
+      loadingOrder.indexOf('budgets-segment-history'),
+    );
+
+    await act(() => {
+      deferred.resolve(ok(overallView));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+  });
+
+  it('shows the empty state below still-mounted chips for a scope with no complete months', async () => {
+    const overallView = historyViewFor(
+      { scope: 'overall' },
+      [historyMonth(203007, 'July 2030', 'Jul 2030')],
+      { hasMoreThanSixMonths: true, totalCompleteMonthCount: 7 },
+    );
+    const emptyFoodView = historyViewFor(categoryTarget(FOOD.id), []);
+    const getBudgetHistoryView = jest.fn(
+      (input: BudgetHistoryQueryInput): Promise<ServiceResult<BudgetHistoryView>> => {
+        if (input.target.scope === 'category' && input.target.categoryId === FOOD.id) {
+          return Promise.resolve(ok(emptyFoodView));
+        }
+        return Promise.resolve(ok(overallView));
+      },
+    );
+    await renderBudgets({
+      view: monthView({ hasAnyBudget: true, overall: overallRow(0, 10_000) }),
+      budgets: { getBudgetHistoryView },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-overall-card')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('budgets-segment-history'));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-month-203007')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId(`budget-history-scope-${FOOD.id}`));
+    await waitFor(() => {
+      expect(screen.getByTestId('budget-history-empty')).toBeTruthy();
+    });
+    expect(screen.getByText(en.budgets.history.empty.title)).toBeTruthy();
+    expect(screen.getByTestId('budget-history-scopes')).toBeTruthy();
+    expect(
+      screen.getByTestId(`budget-history-scope-${FOOD.id}`).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(screen.queryByTestId('budget-history-six-month-note')).toBeNull();
+    expect(screen.queryByTestId('budgets-history-loading')).toBeNull();
+    const emptyOrder = renderedTestIDOrderFromScreen();
+    expect(emptyOrder.indexOf('budget-history-empty')).toBeGreaterThan(
+      emptyOrder.indexOf('budget-history-scopes'),
+    );
   });
 });
 

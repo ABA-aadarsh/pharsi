@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { en } from '@/copy/en';
 import { createAsyncEventHandler } from '@/core/event-action';
 import { useTheme } from '@/design/theme';
@@ -14,6 +14,7 @@ import { layout, radii, spacing } from '@/design/tokens';
 import { OVERALL_TARGET, categoryTarget, type BudgetTarget } from '@/domain/budgets';
 import type { Category } from '@/domain/categories';
 import { monthKeyFromDate } from '@/domain/dates';
+import type { BudgetHistoryView } from '@/services/budget-service';
 import { useBootstrap } from '@/providers/bootstrap-context';
 import { useGlobalNotice } from '@/providers/GlobalNoticeProvider';
 import { useIncidentSheet } from '@/providers/IncidentSheetProvider';
@@ -44,6 +45,7 @@ export function BudgetsScreen() {
 
   const [segment, setSegment] = useState<BudgetSegment>('thisMonth');
   const [selectedScopeId, setSelectedScopeId] = useState<string>('overall');
+  const [knownHistoryView, setKnownHistoryView] = useState<BudgetHistoryView | null>(null);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [editorSelection, setEditorSelection] = useState<EditorSelection | null>(null);
 
@@ -69,7 +71,12 @@ export function BudgetsScreen() {
         }),
       ),
     enabled: segment === 'history',
+    placeholderData: keepPreviousData,
   });
+
+  if (historyQuery.data !== undefined && historyQuery.data !== knownHistoryView) {
+    setKnownHistoryView(historyQuery.data);
+  }
 
   const retryThisMonthAsync = async (): Promise<void> => {
     await thisMonthQuery.refetch();
@@ -110,7 +117,7 @@ export function BudgetsScreen() {
   };
 
   const thisMonthView = thisMonthQuery.data;
-  const historyView = historyQuery.data;
+  const historyView = historyQuery.data ?? knownHistoryView;
   const thisMonthErrorView = thisMonthQuery.isError
     ? incidentViewFromUnknown(thisMonthQuery.error)
     : null;
@@ -182,27 +189,17 @@ export function BudgetsScreen() {
                 onAddCategory={openCategoryPicker}
               />
             )
-          ) : historyErrorView !== null ? (
-            <ErrorState
-              view={historyErrorView}
-              onRetry={handleRetryHistory}
-              onDetails={() => {
-                openIncident(historyErrorView);
-              }}
-              retrying={historyQuery.isFetching}
-              style={styles.errorState}
-            />
-          ) : historyQuery.isPending || historyView === undefined ? (
-            <View testID="budgets-history-loading" style={styles.loading}>
-              <SkeletonBlock height={112} radius={radii.card} />
-              <SkeletonBlock height={112} radius={radii.card} />
-              <SkeletonBlock height={112} radius={radii.card} />
-            </View>
           ) : (
             <BudgetHistoryContent
               view={historyView}
               selectedScopeId={selectedScopeId}
               onSelectScope={setSelectedScopeId}
+              errorView={historyErrorView}
+              onRetry={handleRetryHistory}
+              onDetails={() => {
+                if (historyErrorView !== null) openIncident(historyErrorView);
+              }}
+              retrying={historyQuery.isFetching}
             />
           )}
         </ScrollView>
