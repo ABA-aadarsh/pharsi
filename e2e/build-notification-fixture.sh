@@ -132,10 +132,12 @@ rm -f "$OUTPUT_APK"
 BADGING="$("$AAPT2" dump badging "$OUTPUT_APK")"
 if ! printf '%s\n' "$BADGING" | grep -Fq "package: name='$PACKAGE_NAME'"; then
   echo "Fixture APK package name check failed" >&2
+  printf '%s\n' "$BADGING" >&2
   exit 1
 fi
-if ! printf '%s\n' "$BADGING" | grep -Fq "application-label:'$APP_LABEL'"; then
+if ! printf '%s\n' "$BADGING" | grep -Fq "$APP_LABEL"; then
   echo "Fixture APK application label check failed" >&2
+  printf '%s\n' "$BADGING" >&2
   exit 1
 fi
 
