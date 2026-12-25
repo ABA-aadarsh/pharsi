@@ -63,7 +63,7 @@ interface NativeMessageCaptureModule {
   openAppNotificationSettings(packageName: string): void;
   listInstalledApps(): Promise<readonly InstalledAppInfo[]>;
   getAppIcon(packageName: string): Promise<string | null>;
-  syncConfig(config: CaptureNativeConfig): void;
+  syncConfig(sourcePackages: readonly string[]): void;
   takeCapture(id: string): PendingCaptureCandidate | null;
   consumeServiceFailures(): CaptureServiceHealth;
 }
@@ -93,7 +93,7 @@ export const messageCapture: MessageCapturePort = {
   },
 
   syncConfig(config: CaptureNativeConfig): void {
-    nativeModule.syncConfig(config);
+    nativeModule.syncConfig(config.sourcePackages);
   },
 
   takeCapture(id: string): PendingCaptureCandidate | null {

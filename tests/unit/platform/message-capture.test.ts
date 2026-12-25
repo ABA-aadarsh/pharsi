@@ -9,7 +9,7 @@ const mockListInstalledApps = jest.fn<
   []
 >();
 const mockGetAppIcon = jest.fn<Promise<string | null>, [string]>();
-const mockSyncConfig = jest.fn<undefined, [{ readonly sourcePackages: readonly string[] }]>();
+const mockSyncConfig = jest.fn<undefined, [readonly string[]]>();
 const mockTakeCapture = jest.fn<PendingCaptureCandidate | null, [string]>();
 const mockConsumeServiceFailures = jest.fn<CaptureServiceHealth, []>();
 
@@ -26,8 +26,8 @@ jest.mock('expo', () => ({
       },
       listInstalledApps: () => mockListInstalledApps(),
       getAppIcon: (packageName: string) => mockGetAppIcon(packageName),
-      syncConfig: (config: { readonly sourcePackages: readonly string[] }) => {
-        mockSyncConfig(config);
+      syncConfig: (sourcePackages: readonly string[]) => {
+        mockSyncConfig(sourcePackages);
       },
       takeCapture: (id: string) => mockTakeCapture(id),
       consumeServiceFailures: () => mockConsumeServiceFailures(),
@@ -84,7 +84,7 @@ describe('messageCapture platform adapter', () => {
     expect(mockOpenAppNotificationSettings).toHaveBeenCalledWith('com.example.bank');
     expect(mockListInstalledApps).toHaveBeenCalledTimes(1);
     expect(mockGetAppIcon).toHaveBeenCalledWith('com.example.bank');
-    expect(mockSyncConfig).toHaveBeenCalledWith({ sourcePackages: ['com.example.bank'] });
+    expect(mockSyncConfig).toHaveBeenCalledWith(['com.example.bank']);
     expect(mockTakeCapture).toHaveBeenCalledWith('cap-1');
     expect(mockConsumeServiceFailures).toHaveBeenCalledTimes(1);
   });

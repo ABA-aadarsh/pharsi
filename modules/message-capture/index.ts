@@ -41,7 +41,7 @@ interface PharsiMessageCaptureNativeModule {
   openAppNotificationSettings(packageName: string): void;
   listInstalledApps(): Promise<InstalledAppInfo[]>;
   getAppIcon(packageName: string): Promise<string | null>;
-  syncConfig(config: CaptureNativeConfig): void;
+  syncConfig(sourcePackages: readonly string[]): void;
   takeCapture(id: string): PendingCaptureCandidate | null;
   consumeServiceFailures(): CaptureServiceHealth;
 }
@@ -69,7 +69,7 @@ export function getAppIcon(packageName: string): Promise<string | null> {
 }
 
 export function syncConfig(config: CaptureNativeConfig): void {
-  nativeModule.syncConfig(config);
+  nativeModule.syncConfig(config.sourcePackages);
 }
 
 export function takeCapture(id: string): PendingCaptureCandidate | null {

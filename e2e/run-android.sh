@@ -147,6 +147,15 @@ collect_maestro_artifacts
 
 if [ "$maestro_status" -ne 0 ]; then
   adb logcat -d > "$ARTIFACTS_DIR/logcat.txt" 2>/dev/null || true
+  adb shell dumpsys notification --noredact > "$ARTIFACTS_DIR/dumpsys-notification.txt" 2>/dev/null || true
+  adb shell dumpsys activity services com.pharsi.app > "$ARTIFACTS_DIR/dumpsys-services.txt" 2>/dev/null || true
+  # Best-effort read of the app-private capture store on the userdebug emulator
+  # image (synthetic fixture data only) to diagnose listener failures.
+  if adb root >/dev/null 2>&1; then
+    wait_for_device || true
+    adb shell cat /data/data/com.pharsi.app/shared_prefs/pharsi_capture_native.xml \
+      > "$ARTIFACTS_DIR/pharsi_capture_native.xml" 2>/dev/null || true
+  fi
   exit "$maestro_status"
 fi
 

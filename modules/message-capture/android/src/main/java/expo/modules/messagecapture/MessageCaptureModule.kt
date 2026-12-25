@@ -43,8 +43,8 @@ class MessageCaptureModule : Module() {
       getAppIcon(packageName)
     }
 
-    Function("syncConfig") { config: Map<String, Any?> ->
-      syncConfig(config)
+    Function("syncConfig") { sourcePackages: List<String> ->
+      syncConfig(sourcePackages)
     }
 
     Function("takeCapture") { id: String ->
@@ -210,18 +210,13 @@ class MessageCaptureModule : Module() {
       packageManager.getApplicationInfo(packageName, 0)
     }
 
-  private fun syncConfig(config: Map<String, Any?>) {
-    val rawPackages = when (val value = config["sourcePackages"]) {
-      is List<*> -> value
-      is Array<*> -> value.toList()
-      else -> emptyList<Any?>()
-    }
+  private fun syncConfig(sourcePackages: List<String>) {
     val cleaned = LinkedHashSet<String>()
-    for (item in rawPackages) {
+    for (item in sourcePackages) {
       if (cleaned.size >= MAX_SOURCE_PACKAGES) {
         break
       }
-      if (item is String && isValidPackageName(item)) {
+      if (isValidPackageName(item)) {
         cleaned.add(item)
       }
     }
