@@ -98,13 +98,21 @@ allow_capture_listener() {
     echo "Failed to allow notification listener access for com.pharsi.app/expo.modules.messagecapture.NotificationCaptureService" >&2
     exit 1
   fi
-  local listeners
-  listeners="$(adb shell settings get secure enabled_notification_listeners | tr -d '\r')"
+  # The system notification service persists the listener policy off the main
+  # thread (250 ms delay + policy file save), so poll secure settings instead
+  # of reading once immediately after the command returns.
+  local attempt listeners
+  for attempt in $(seq 1 30); do
+    listeners="$(adb shell settings get secure enabled_notification_listeners | tr -d '\r')"
+    if printf '%s' "$listeners" | grep -q 'com.pharsi.app'; then
+      echo "Enabled notification listeners: $listeners"
+      return 0
+    fi
+    sleep 0.5
+  done
   echo "Enabled notification listeners: $listeners"
-  if ! printf '%s' "$listeners" | grep -q 'com.pharsi.app'; then
-    echo "Notification listener access was not granted to com.pharsi.app" >&2
-    exit 1
-  fi
+  echo "Notification listener access was not granted to com.pharsi.app" >&2
+  exit 1
 }
 allow_capture_listener
 
