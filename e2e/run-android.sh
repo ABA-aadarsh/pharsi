@@ -91,6 +91,7 @@ fi
 # Pre-grant Pharsi notification permission and notification listener access
 # before any flow runs. Flow 09 clears app state but system-level grants persist.
 wait_for_device
+adb shell settings put global hide_error_dialogs 1 || true
 adb shell pm grant com.pharsi.app android.permission.POST_NOTIFICATIONS || true
 allow_capture_listener() {
   if ! adb shell cmd notification allow_listener \
