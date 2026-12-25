@@ -131,7 +131,16 @@ for flow in "${flows[@]}"; do
   if maestro test "$flow" 2>&1 | tee "$flow_log"; then
     continue
   fi
+  latest_maestro_dir="$(ls -td "$HOME/.maestro/tests"/*/ 2>/dev/null | head -n 1 || true)"
+  transport_dropped=0
   if grep -qE 'device offline|DeviceServerDied|device .* not found' "$flow_log"; then
+    transport_dropped=1
+  elif [ -n "$latest_maestro_dir" ] \
+    && grep -rqE 'device offline|DeviceServerDied|device .* not found' \
+      "$latest_maestro_dir" 2>/dev/null; then
+    transport_dropped=1
+  fi
+  if [ "$transport_dropped" -eq 1 ]; then
     echo "ADB transport dropped during $flow; waiting and retrying once from clean state"
     sleep 2
     wait_for_device
