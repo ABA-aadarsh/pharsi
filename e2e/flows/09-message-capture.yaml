@@ -98,6 +98,14 @@ appId: com.pharsi.app
     start: '80%, 1%'
     end: '80%, 75%'
     duration: 400
+- runFlow:
+    when:
+      notVisible: 'Bank Alert'
+    commands:
+      - swipe:
+          start: '50%, 0%'
+          end: '50%, 80%'
+          duration: 600
 - extendedWaitUntil:
     visible: 'Possible expense: Rs.*1,250'
     timeout: 15000

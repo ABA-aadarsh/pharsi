@@ -92,6 +92,12 @@ fi
 # before any flow runs. Flow 09 clears app state but system-level grants persist.
 wait_for_device
 adb shell settings put global hide_error_dialogs 1 || true
+# Android 15's on-device notification assistant classifies bank alerts as
+# sensitive and redacts their text for notification listeners; remove it in
+# the emulator so the fixture notification reaches the listener unredacted.
+adb shell cmd notification remove_assistant \
+  com.google.android.as/com.google.android.apps.miphone.aiai.common.notification.service.AiAiNotificationAssistantService \
+  >/dev/null 2>&1 || true
 adb shell pm grant com.pharsi.app android.permission.POST_NOTIFICATIONS || true
 allow_capture_listener() {
   if ! adb shell cmd notification allow_listener \
